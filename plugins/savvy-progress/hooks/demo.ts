@@ -3,8 +3,10 @@
 import type { AgentRun, BackgroundTask, Flow, Phase, SessionNeed } from '../types'
 
 export const DEMO_PREFIX = 'demo-'
+/** Real seconds per script beat: the times below are beats, slowed so each card can be read. */
+export const DEMO_PACE = 3
 /** Seconds the script runs (the restore lands on this second); the last frames hold the finished flow. */
-export const DEMO_LENGTH = 46
+export const DEMO_LENGTH = 46 * DEMO_PACE
 
 type Cast = {
   id: string
@@ -112,7 +114,7 @@ export type DemoFrame = {
 }
 
 const runOf = (c: Cast, s: number, t0: number, fail: Labels['fail']): AgentRun => {
-  const sec = (n: number) => t0 + n * 1000
+  const sec = (n: number) => t0 + n * DEMO_PACE * 1000
   const isOver = s >= c.to
   const span = Math.min(s, c.to) - c.from
   const pct = span / (c.to - c.from)
@@ -148,13 +150,16 @@ const runOf = (c: Cast, s: number, t0: number, fail: Labels['fail']): AgentRun =
   }
 }
 
-export const demoFrame = (s: number, t0: number, w: DemoWords = ENGLISH, style: DemoStyle = 'classic'): DemoFrame => {
+export const demoFrame = (real: number, t0: number, w: DemoWords = ENGLISH, style: DemoStyle = 'classic'): DemoFrame => {
+  // The beat, fractional between whole ones; a toast is due only on the real second its beat starts.
+  const s = real / DEMO_PACE
+  const onBeat = real % DEMO_PACE === 0
   const cast = castOf(style)
   const title = style === 'fun' ? FUN.title : 'Demo · Launch page'
   const question = style === 'fun' ? FUN.question : DEMO_QUESTION
   const fail: Labels['fail'] = style === 'fun' ? FUN.fail : ['The checkout e2e gate is red on the coupon path.', 'expect(total).toBe(90) // received 100']
   const bg = style === 'fun' ? FUN.bg : CLASSIC_BG
-  const sec = (n: number) => t0 + n * 1000
+  const sec = (n: number) => t0 + n * DEMO_PACE * 1000
   const started = cast.filter(c => s >= c.from)
   const list = started.map(c => runOf(c, s, t0, fail))
   const phase = PHASE_AT.filter(([at]) => s >= at).pop()![1]
@@ -171,12 +176,12 @@ export const demoFrame = (s: number, t0: number, w: DemoWords = ENGLISH, style: 
   if (s >= 20) background.push({ id: `${DEMO_PREFIX}wake`, kind: 'wakeup', text: bg.wake, status: 'scheduled', startedAt: sec(20), nextAt: sec(20) + 12 * 60_000 })
 
   const toasts: string[] = []
-  for (const c of cast) {
+  if (onBeat) for (const c of cast) {
     if (c.fails?.[2] === s) toasts.push(`${w.agent} ${c.description}: ${w.failed(3)}`)
     if (c.ask?.[0] === s) toasts.push(`${w.agent} ${c.description}: ${w.input} — ${c.ask[2]}`)
   }
-  if (s === QUESTION[0]) toasts.push(`${w.input} — ${question}`)
-  if (s === 39) toasts.push(w.finished)
+  if (onBeat && s === QUESTION[0]) toasts.push(`${w.input} — ${question}`)
+  if (onBeat && s === 39) toasts.push(w.finished)
 
   return {
     flow: {
