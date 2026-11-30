@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Plugin } from 'claude-code/testing'
 
-import { DEMO_LENGTH, DEMO_QUESTION, demoFrame } from '../hooks/demo'
+import { DEMO_LENGTH, DEMO_PACE, DEMO_QUESTION, demoFrame } from '../hooks/demo'
 import type { AgentRun, BackgroundTask, Flow, SessionNeed } from '../types'
 import { bash, PROPS, setup, spawn, T0 } from './drawing'
 import type { $T } from './drawing'
@@ -23,6 +23,8 @@ const atomOf = async <T,>($: $T, key: string): Promise<T> => {
   await $.prompt.submit({ text: `read ${key}`, origin: { kind: 'task-notification' }, wait: false } as never)
   return seen as T
 }
+/** Real ms at a script beat. */
+const beats = (n: number) => n * DEMO_PACE * 1000
 const demo = ($: $T, args = 'demo') => $.command.run({ command: 'agents-info', args } as never)
 
 test('the script walks through every state the panel draws', () => {
@@ -47,7 +49,7 @@ test('the script walks through every state the panel draws', () => {
   expect(new Set(at(DEMO_LENGTH).background.map(t => t.kind))).toEqual(new Set(['shell', 'monitor', 'cron', 'wakeup']))
   expect(at(DEMO_LENGTH).background.map(t => t.status)).toEqual(expect.arrayContaining(['failed', 'done', 'running', 'scheduled']))
   // The flagged worker recovers: its streak clears before it ends.
-  expect(at(20).agents.find(a => a.description === 'Checkout tests')?.failedAttempts).toBeUndefined()
+  expect(at(20 * DEMO_PACE).agents.find(a => a.description === 'Checkout tests')?.failedAttempts).toBeUndefined()
   // Each toast fires on one second only.
   const toasts = Array.from({ length: DEMO_LENGTH + 1 }, (_, s) => at(s).toasts).flat()
   expect(toasts.length).toBe(new Set(toasts).size)
@@ -62,7 +64,7 @@ test('/agents-info demo plays, toasts, and `demo stop` puts back what was there'
   const before = await atomOf<BackgroundTask[]>($, 'background')
 
   expect(await demo($)).toEqual({ text: expect.stringContaining('Demo started') } as never)
-  await clock.advance(16_000)
+  await clock.advance(beats(16))
   expect((await atomOf<Flow>($, 'flow')).title).toBe('Demo · Launch page')
   const running = await atomOf<AgentRun[]>($, 'agents')
   expect(running.find(a => a.description === 'Checkout tests')).toMatchObject({ failedAttempts: 3, modelFamily: 'sonnet' })
@@ -106,7 +108,7 @@ test('the band ✕, a real spawn, and a ■ on a demo row', { plugins: [READER] 
 
   // ■ on a demo shell stops it in the show, with no TaskStop call.
   await demo($)
-  await clock.advance(6_000)
+  await clock.advance(beats(6))
   const pane = await $.ui.mount({ plugin: 'savvy-progress', surface: 'terminal', component: 'Pane', requestId: 'savvy-agents', props: PROPS } as never)
   await $.ui.press({ plugin: 'savvy-progress', key: 'stop-demo-dev' })
   await pane.unmount()
@@ -154,7 +156,7 @@ test('a real question stays over the show, and one answered during it is not bro
   reads(on)
   await $.tool.call({ tool: 'mcp__savvy-progress__progress', blocked: 'Which database?' } as never)
   await demo($)
-  await clock.advance(24_000)
+  await clock.advance(beats(24))
   // At 24s the script asks its own question; the real one is still showing.
   expect((await atomOf<SessionNeed>($, 'need')).text).toBe('Which database?')
   // Your next prompt answers it; the show's question takes the slot, and the stop clears that.
@@ -184,7 +186,7 @@ test('under language ru the show toasts in Russian, as a real run does', { optio
   const toasts: string[] = []
   on('ui.toast', (_$, e) => (toasts.push(e.text), { value: undefined }))
   await demo($)
-  await clock.advance(15_000)
+  await clock.advance(beats(15))
   expect(toasts.some(t => t.includes('Checkout tests') && t.includes('неудач: 3'))).toBe(true)
 })
 
@@ -211,7 +213,7 @@ test('/agents-info demo fun plays and its question clears on stop', { plugins: [
   const clock = setup(on)
   reads(on)
   expect(await demo($, 'demo fun')).toEqual({ text: expect.stringContaining('Demo started') } as never)
-  await clock.advance(24_000)
+  await clock.advance(beats(24))
   expect((await atomOf<Flow>($, 'flow')).title).toBe('Demo · Operation Crabcake')
   expect((await atomOf<SessionNeed>($, 'need')).text).toBe('Deploy on a Friday at 4:59 pm?')
   await demo($, 'demo stop')
@@ -226,7 +228,7 @@ test('while clawpit has taken over, the demo leaves savvy\'s pane shut and names
   on('ui.open', (_$, e) => (opens.push(e.id), { value: { isPlaced: true } }))
   on('state.get', async (_$, e, next) => (e.plugin === 'clawpit' && e.key === 'takeover' ? { value: { value: true, isSet: true } } : next(e)) as never)
   const reply = (await demo($)) as unknown as { text: string }
-  expect(reply.text).toBe('Demo started: 46 seconds. Stop it with /agents-info demo stop.')
+  expect(reply.text).toBe(`Demo started: ${DEMO_LENGTH} seconds. Stop it with /agents-info demo stop.`)
   await clock.advance(3_000)
   expect(opens).toEqual([])
 })
@@ -324,7 +326,7 @@ test('a demo row stopped with ■ stays done from the press, whatever the script
   const clock = setup(on)
   reads(on)
   await demo($)
-  await clock.advance(10_000)
+  await clock.advance(beats(10))
   const pane = await $.ui.mount({ plugin: 'savvy-progress', surface: 'terminal', component: 'Pane', requestId: 'savvy-agents', props: PROPS } as never)
   await $.ui.press({ plugin: 'savvy-progress', key: 'stop-demo-dev' })
   await $.ui.press({ plugin: 'savvy-progress', key: 'stop-demo-gate' })
@@ -332,10 +334,10 @@ test('a demo row stopped with ■ stays done from the press, whatever the script
   await clock.advance(1_000)
   const first = await atomOf<BackgroundTask[]>($, 'background')
   // Past the second the script fails the gate.
-  await clock.advance(9_000)
+  await clock.advance(beats(9))
   const later = await atomOf<BackgroundTask[]>($, 'background')
   for (const id of ['demo-dev', 'demo-gate']) {
-    expect(later.find(t => t.id === id)).toMatchObject({ status: 'done', endedAt: T0 + 10_000 })
+    expect(later.find(t => t.id === id)).toMatchObject({ status: 'done', endedAt: T0 + beats(10) })
     expect(later.find(t => t.id === id)?.endedAt).toBe(first.find(t => t.id === id)?.endedAt)
   }
 })
@@ -347,7 +349,7 @@ test('a ■ on a demo row after the show ended never sends a real stop', { plugi
   on('tool.call', { tool: 'TaskStop' }, (_$, e) => (calls.push(String((e as { task_id?: string }).task_id)), { result: {} }) as never)
   // The row is pressed while its pane still draws it, but the show is already over.
   await demo($)
-  await clock.advance(6_000)
+  await clock.advance(beats(6))
   const pane = await $.ui.mount({ plugin: 'savvy-progress', surface: 'terminal', component: 'Pane', requestId: 'savvy-agents', props: PROPS } as never)
   await demo($, 'demo stop')
   await $.ui.press({ plugin: 'savvy-progress', key: 'stop-demo-dev' }).catch(() => undefined)
@@ -356,11 +358,11 @@ test('a ■ on a demo row after the show ended never sends a real stop', { plugi
 })
 
 test('toasts caught up after a late tick come out in script order', async ($, on) => {
-  // The demo's 250 ms timer is stretched to 4 s, so the ticks land at 12 s and 16 s: 14 (failed 3 times)
+  // The demo's 250 ms timer is stretched to 4 beats, so the ticks land at beats 12 and 16: 14 (failed 3 times)
   // and 15 (the design question) are both caught up at 16.
   const slow = ((event: string, ...rest: any[]) => {
     const h = rest.pop()
-    return (on as any)(event, ...rest, event === 'clock.every' ? ($$: unknown, e: { ms: number }, ...more: unknown[]) => h($$, e.ms === 250 ? { ...e, ms: 4_000 } : e, ...more) : h)
+    return (on as any)(event, ...rest, event === 'clock.every' ? ($$: unknown, e: { ms: number }, ...more: unknown[]) => h($$, e.ms === 250 ? { ...e, ms: beats(4) } : e, ...more) : h)
   }) as any
   const clock = mock.clock(slow, { now: T0 })
   const toasts: string[] = []
@@ -368,7 +370,7 @@ test('toasts caught up after a late tick come out in script order', async ($, on
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.toast', (_$, e) => (toasts.push(e.text), { value: undefined }))
   await demo($)
-  await clock.advance(16_000)
+  await clock.advance(beats(16))
   const failed = toasts.findIndex(t => t.includes('failed 3 times'))
   const asked = toasts.findIndex(t => t.includes('More gradient') || t.includes('Dark or light hero'))
   expect(failed).toBeGreaterThanOrEqual(0)
