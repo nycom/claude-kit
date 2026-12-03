@@ -46,10 +46,8 @@ git clone https://github.com/nycom/claude-kit.git ~/claude-kit
 **A skill** (no plugin system involved, names stay short: `/savvy-flow`, `savvy-careful`): copy its folders into your Claude Code config.
 
 ```bash
-cp -R ~/claude-kit/plugins/savvy-flow/skills/savvy-flow ~/.claude/skills/
-```
-
-```bash
+mkdir -p ~/.claude/skills/savvy-flow ~/.claude/agents
+cp -R ~/claude-kit/plugins/savvy-flow/skills/savvy-flow/. ~/.claude/skills/savvy-flow/
 cp ~/claude-kit/plugins/savvy-flow/agents/*.md ~/.claude/agents/
 ```
 
@@ -75,7 +73,7 @@ Mods are built on function hooks (`hooks/register.tsx`), an early-access Claude 
 
 ## Try it
 
-With savvy-progress loaded, type this in any session to watch the band and the agents panel play a scripted run: every tier and costume, failures, questions, background tasks and a finish. It takes about 46 seconds and makes no model calls:
+With savvy-progress loaded, type this in any session to watch the band and the agents panel play a scripted run: every tier and costume, failures, questions, background tasks and a finish. It takes about two and a half minutes and makes no model calls:
 
 ```
 /agents-info demo
