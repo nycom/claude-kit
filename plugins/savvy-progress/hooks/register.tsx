@@ -1501,6 +1501,30 @@ async function finishTask($: EngineInterface, isIt: (t: BackgroundTask) => boole
   await setBackground($, list => list.map(t => (isOpen(t) && isIt(t) ? { ...t, status: ended, endedAt: t.endedAt ?? at } : t)))
 }
 
+// A teammate in a pane of its own runs no loop here, so no turn.complete ever ends its row (#57):
+// end it once the roster no longer lists it, or lists it as ended.
+async function endGoneTeammates($: EngineInterface): Promise<void> {
+  const loose = (await read($, agents)).filter(a => a.status === 'running' && !a.agentId && a.teammateId)
+  if (!loose.length) return
+  const roster = await $.agent.list()
+  const ended = new Map<string, 'done' | 'failed'>()
+  for (const a of loose) {
+    const info = roster.find(i => i.teammateId === a.teammateId)
+    if (!info || info.status === 'completed') ended.set(a.id, 'done')
+    else if (info.status === 'failed' || info.status === 'killed') ended.set(a.id, 'failed')
+  }
+  if (!ended.size) return
+  const at = await $.clock.now()
+  await update($, agents, list =>
+    list.map((a): AgentRun => {
+      const status = a.status === 'running' ? ended.get(a.id) : undefined
+      // Held in Running with its pose until the user's next prompt, as a turn.complete would.
+      return status ? { ...a, status, endedAt: at, blocked: undefined, heldDone: true } : a
+    }),
+  )
+  await retick($)
+}
+
 // A notification's status that ends its task: present, and not one that says it still runs.
 const isFinal = (status: string | undefined): status is string => !!status && !/^(running|pending|in_progress)$/i.test(status)
 
@@ -2041,6 +2065,7 @@ export const register: Register = (on, options) => {
     // A stop without a /status block keeps the last one.
     const block = statusOf(e.last_assistant_message ?? '')
     if (block) await update($, status, () => block).catch(() => undefined)
+    await endGoneTeammates($).catch(err => $.ui.log(`savvy-progress: teammate reconcile failed: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' }))
     const crons = e.session_crons
     if (!e.background_tasks || !crons) return result
     const live = e.background_tasks.filter(t => t.type === 'shell' || t.type === 'monitor')
@@ -2110,6 +2135,7 @@ export const register: Register = (on, options) => {
         {
           id: started.agentId ?? e.tool_use_id,
           agentId: started.agentId,
+          ...(started.teammateId && { teammateId: started.teammateId }),
           type: e.subagentType,
           description: oneLine(e.description),
           model,
