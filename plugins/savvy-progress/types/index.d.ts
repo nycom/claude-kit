@@ -25,6 +25,8 @@ export type AgentStatus = 'running' | 'done' | 'failed'
 export type AgentRun = {
   id: string
   agentId?: string
+  /** A teammate's address in its team (`<name>@<team>`): one in a pane of its own has no agentId to match events by. */
+  teammateId?: string
   type: string
   description: string
   model: string

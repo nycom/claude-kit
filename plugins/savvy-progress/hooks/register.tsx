@@ -1501,6 +1501,32 @@ async function finishTask($: EngineInterface, isIt: (t: BackgroundTask) => boole
   await setBackground($, list => list.map(t => (isOpen(t) && isIt(t) ? { ...t, status: ended, endedAt: t.endedAt ?? at } : t)))
 }
 
+// A teammate in a pane of its own runs no loop here (its agentId is its address), so no turn.step
+// or turn.complete ever reaches its row (#57). Its roster entry is what says it finished: idle once
+// its task is done, then gone when the team ends. An in-process one already ends by turn.complete.
+async function endGoneTeammates($: EngineInterface): Promise<void> {
+  const loose = (await read($, agents)).filter(a => a.status === 'running' && a.teammateId)
+  if (!loose.length) return
+  const roster = await $.agent.list()
+  const ended = new Map<string, 'done' | 'failed'>()
+  for (const a of loose) {
+    const info = roster.find(i => i.teammateId === a.teammateId)
+    // shortcut: an idle teammate woken again by a message stays ended; reopen it here if that matters.
+    if (!info || info.status === 'idle' || info.status === 'completed') ended.set(a.id, 'done')
+    else if (info.status === 'failed' || info.status === 'killed') ended.set(a.id, 'failed')
+  }
+  if (!ended.size) return
+  const at = await $.clock.now()
+  await update($, agents, list =>
+    list.map((a): AgentRun => {
+      const status = a.status === 'running' ? ended.get(a.id) : undefined
+      // Held in Running with its pose until the user's next prompt, as a turn.complete would.
+      return status ? { ...a, status, endedAt: at, blocked: undefined, heldDone: true } : a
+    }),
+  )
+  await retick($)
+}
+
 // A notification's status that ends its task: present, and not one that says it still runs.
 const isFinal = (status: string | undefined): status is string => !!status && !/^(running|pending|in_progress)$/i.test(status)
 
@@ -2051,6 +2077,7 @@ export const register: Register = (on, options) => {
     // A stop without a /status block keeps the last one.
     const block = statusOf(e.last_assistant_message ?? '')
     if (block) await update($, status, () => block).catch(() => undefined)
+    await endGoneTeammates($).catch(err => $.ui.log(`savvy-progress: teammate reconcile failed: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' }))
     if (!e.background_tasks) return result
     // An absent list means the engine did not say, not that there are none: shells and monitors
     // still reconcile, crons and wakeups are left as they are.
@@ -2124,6 +2151,7 @@ export const register: Register = (on, options) => {
         {
           id: started.agentId ?? e.tool_use_id,
           agentId: started.agentId,
+          ...(started.teammateId && { teammateId: started.teammateId }),
           type: e.subagentType,
           description: oneLine(e.description),
           model,
