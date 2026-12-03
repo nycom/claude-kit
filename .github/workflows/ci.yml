@@ -18,3 +18,4 @@ jobs:
       - run: claude plugin validate .
       - run: for p in plugins/*/; do claude plugin validate "$p" || exit 1; done
       - run: claude plugin test plugins/savvy-progress
+      - run: claude plugin test plugins/session-band
