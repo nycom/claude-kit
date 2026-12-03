@@ -15,8 +15,8 @@ test('default registrations and spawn briefs match the pinned fingerprint', asyn
   on('ui.render', (h, e) => h.ui.resolve(e).Text({ children: [''] }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('tool.register', (_$, e) => (reg.push(e), { value: undefined }))
-  on('command.register', (_$, e) => (reg.push(e), { value: undefined }))
+  on('tool.register', (_$, e) => (reg.push(e), { value: { tool: e.name } }))
+  on('command.register', (_$, e) => (reg.push(e), { value: { command: e.name } }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   let n = 0
   on('agent.spawn', (_$, e) => (prompts.push(e.prompt), { model: 'claude-opus-5-5', agentId: `w${++n}` }))

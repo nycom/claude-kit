@@ -1,17 +1,20 @@
 import { mock } from 'claude-code/testing'
-import type { TestBody } from 'claude-code/testing'
+import type { Mounted, TestBody } from 'claude-code/testing'
 
 // The surface module a looping desktop drawing goes through, as the drawn tree names it.
 export const MARK = 'hooks/mark.tsx'
 
 // A drawing's image props: an Svg's own, or a mark Client's (mark.tsx draws its props as an Svg).
-export const imgOf = <P>(n?: { type: string; props?: P & { module?: string; props?: P } }): P | undefined =>
+export const imgOf = <P = { source?: string; alt?: string }>(n?: { type: string; props?: P & { module?: string; props?: P } }): P | undefined =>
   n?.type === 'Svg' ? n.props : n?.props?.module === MARK ? n.props.props : undefined
 
 // What every pane test shares: the types, the props a surface mounts with, a mocked host with a
 // frozen clock, and the calls that start and end an agent or a background shell.
 export type $T = Parameters<TestBody>[0]
 export type OnT = Parameters<TestBody>[1]
+// A mounted Pane or band on a surface that draws Clients, as a helper that reads either takes it;
+// `redraw` takes each component's own props, so it is left out.
+export type Drawing = Omit<Mounted<'desktop' | 'terminal'>, 'redraw'>
 
 export const T0 = Date.UTC(2026, 9, 9, 12, 2, 0)
 export const PROPS = { bodyColumns: 120, hasSurvey: false, maxRows: 5 } as never

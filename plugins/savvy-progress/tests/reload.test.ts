@@ -13,8 +13,8 @@ const host = (on: OnT) => {
   on('ui.render', (h, e) => h.ui.resolve(e).Text({ children: [''] }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
-  on('tool.register', (_$, e) => (reg.push(e as never), { value: undefined }))
-  on('command.register', (_$, e) => (reg.push(e as never), { value: undefined }))
+  on('tool.register', (_$, e) => (reg.push(e as never), { value: { tool: e.name } }))
+  on('command.register', (_$, e) => (reg.push(e as never), { value: { command: e.name } }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   return reg
@@ -27,7 +27,7 @@ test('after a reload, the next prompt registers the tools and command with the n
   const reg = host(on)
   await submit($)
   expect(names(reg)).toEqual(['progress', 'step', 'agents-info'])
-  expect(Object.keys(reg[0].inputSchema!.properties)).toContain('blocked')
+  expect(Object.keys(reg[0]!.inputSchema!.properties)).toContain('blocked')
 })
 
 test('after a reload, a progress call registers before it runs, and only once', async ($, on) => {
@@ -74,9 +74,9 @@ test('after a reload, a boot that fails once is tried again by the next prompt',
       throw new Error('busy')
     }
     reg.push(e.name)
-    return { value: undefined }
+    return { value: { tool: e.name } }
   })
-  on('command.register', (_$, e) => (reg.push(e.name), { value: undefined }))
+  on('command.register', (_$, e) => (reg.push(e.name), { value: { command: e.name } }))
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   expect(await submit($)).toMatchObject({ text: 'go' })
   expect(reg).toEqual([])

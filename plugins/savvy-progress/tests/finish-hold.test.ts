@@ -4,7 +4,7 @@ import type { $T } from './drawing'
 
 type Node = { type: string; key?: string; text?: string; props?: { key?: string; source?: string; module?: string; props?: { source?: string }; label?: string } }
 const draw = async ($: $T, press?: string) => {
-  const ui = await $.ui.mount({ plugin: 'savvy-progress', surface: 'desktop', component: 'Pane', requestId: 'savvy-agents', props: PROPS } as never)
+  const ui = await $.ui.mount({ plugin: 'savvy-progress', surface: 'desktop', component: 'Pane', requestId: 'savvy-agents', props: PROPS })
   if (press) await ui.post({ press: true }, { in: press })
   const nodes = (await ui.findAll({})) as unknown as Node[]
   await ui.unmount()

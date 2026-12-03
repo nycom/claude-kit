@@ -524,7 +524,7 @@ const TIER_MODEL: Record<string, string> = {
   fable: 'Fable · high',
   heavy: 'Opus · xhigh',
   careful: 'Opus · high',
-  medium: 'Sonnet',
+  medium: 'Opus · medium',
   light: 'Opus · low',
 }
 
@@ -1744,7 +1744,7 @@ const STATUS_GLYPH: Record<string, string> = { done: '✓', failed: '✗', plann
 // A running mark turns clockwise a half on each of the clock's ticks, a second or a minute
 // apart; the i-th row runs i steps ahead. Halves, so no frame is the planned glyph.
 const glyphOf = (status: string, at: number, i = 0): string =>
-  status === 'running' ? '◐◓◑◒'.charAt((Math.floor(at / (tickMs || 1000)) + i) % 4) : STATUS_GLYPH[status]
+  status === 'running' ? '◐◓◑◒'.charAt((Math.floor(at / (tickMs || 1000)) + i) % 4) : (STATUS_GLYPH[status] ?? '')
 
 // Opens the agents pane, or closes it when it is up; true when it ends up open.
 async function togglePane($: EngineInterface): Promise<boolean> {
@@ -2325,7 +2325,7 @@ export const register: Register = (on, options) => {
     const asked = await read($, need)
     const summary = `${showCost ? `≈${fmtCost(t.cost)}, ` : ''}${fmtTokens(t.tokens)} ${s.tokensWord}, ${fmtTime(t.time)}`
 
-    if (e.surface === 'desktop' && 'Svg' in ui) {
+    if (e.surface === 'desktop' && 'Svg' in ui && 'Client' in ui) {
       const { Svg, Client } = ui
       // Pane Buttons' presses never land on the desktop: the controls are Clients, pressed by key.
       const control = (key: string, props: ControlProps) => <Client key={key} module="./controls.tsx" props={props} />
@@ -2735,7 +2735,6 @@ export const register: Register = (on, options) => {
       </Box>
     )
   }).catch(async ($, e, next) => {
-    if (next.error.kind === 're-entry') return next(e)
     // Whether or not the hook had called next, next(e) is the bands beneath: they stay under the failure line.
     const theirs = await next(e).catch(() => null)
     const { Box } = $.ui.resolve(e)

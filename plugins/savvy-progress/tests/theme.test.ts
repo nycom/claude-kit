@@ -21,8 +21,8 @@ test('theme: colors.toml recolours the pane; a missing file keeps the defaults',
     throw new Error('ENOENT')
   })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('tool.register', () => ({ value: undefined }))
-  on('command.register', () => ({ value: undefined }))
+  on('tool.register', (_$, e) => ({ value: { tool: e.name } }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: 'w1' }))
   await $.session.start({ cwd: '/tmp', surface: 'desktop', isInteractive: true } as never)
@@ -33,7 +33,7 @@ test('theme: colors.toml recolours the pane; a missing file keeps the defaults',
   const ui = await $.ui.mount({ plugin: 'savvy-progress', surface: 'desktop', component: 'Pane', requestId: 'savvy-agents', props: { bodyColumns: 120, hasSurvey: false, maxRows: 5 } as never })
   const drawn = async () => {
     await clock.settle()
-    return (await ui.findAll({ type: 'Svg' })).map(s => String((s as { props: { source: string } }).props.source)).join('')
+    return (await ui.findAll({ type: 'Svg' })).map(s => String(s.props['source'])).join('')
   }
 
   // No skins plugin loaded here: its theme reads as absent and colors.toml applies, with no error.
@@ -93,8 +93,8 @@ test('theme: the skins theme wins over colors.toml, redraws when it changes, nul
   })
   on('fs.read', () => ({ value: TOKYO }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('tool.register', () => ({ value: undefined }) as never)
-  on('command.register', () => ({ value: undefined }) as never)
+  on('tool.register', (_$, e) => ({ value: { tool: e.name } }) as never)
+  on('command.register', (_$, e) => ({ value: { command: e.name } }) as never)
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.render', (h, e) => h.ui.resolve(e).Text({ children: [''] }))
   on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: 'w1' }))
@@ -165,8 +165,8 @@ test('theme: a palette read overtaken by a skin switch does not overwrite the ne
   })
   on('fs.read', () => ({ value: 'accent = "#7aa2f7"\nforeground = "#a9b1d6"\n' }))
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('tool.register', () => ({ value: undefined }) as never)
-  on('command.register', () => ({ value: undefined }) as never)
+  on('tool.register', (_$, e) => ({ value: { tool: e.name } }) as never)
+  on('command.register', (_$, e) => ({ value: { command: e.name } }) as never)
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.render', (h, e) => h.ui.resolve(e).Text({ children: [''] }))
   on('prompt.submit', (_$, e) => ({ text: e.text }))
