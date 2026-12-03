@@ -148,14 +148,47 @@ test('a Stop that errors toasts the error and keeps the row', async ($, on) => {
   const toasts: string[] = []
   setup(on, toasts)
   // The engine answers a tool's error as an errored result.
-  on('tool.call', { tool: 'TaskStop' }, () => ({ isError: true, result: 'No task found with ID: b1', text: 'No task found with ID: b1' }) as never)
+  on('tool.call', { tool: 'TaskStop' }, () => ({ isError: true, result: 'permission denied', text: 'permission denied' }) as never)
   await bash($)
   const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
   await $.ui.press({ plugin: 'savvy-progress', key: 'stop-b1' })
   await ui.unmount()
   expect(toasts.length).toBe(1)
-  expect(toasts[0]).toContain('No task found with ID: b1')
+  expect(toasts[0]).toContain('permission denied')
   expect(await shown($)).toContain('Background · 1')
+})
+
+// #21: a row whose task already ended (or the engine forgot) must not keep a ■ that can never work.
+for (const [answer, label] of [
+  ['No task found with ID: b1', 'done'],
+  ['Task b1 is not running (status: failed)', 'failed'],
+] as const) {
+  test(`a Stop answered "${answer}" ends the row (${label}) without a toast`, async ($, on) => {
+    const toasts: string[] = []
+    setup(on, toasts)
+    on('tool.call', { tool: 'TaskStop' }, () => ({ isError: true, result: answer, text: answer }) as never)
+    await bash($)
+    const ui = await $.ui.mount({ ...PANE, surface: 'terminal' })
+    await $.ui.press({ plugin: 'savvy-progress', key: 'stop-b1' })
+    await ui.unmount()
+    expect(toasts).toEqual([])
+    const text = await shown($)
+    expect(text).not.toContain('Background · ')
+    expect(text).toContain('Ended · 1')
+    if (label === 'failed') expect(text).toContain('failed')
+    else expect(text).not.toContain('failed')
+  })
+}
+
+test('a Stop event without session_crons still ends a vanished shell, and leaves the crons alone (#21)', async ($, on) => {
+  setup(on)
+  await bash($)
+  await $.tool.call({ tool: 'CronCreate', cron: '*/5 * * * *', prompt: 'check the deploy' } as never)
+  await $.classic.Stop({ stop_hook_active: false, background_tasks: [] } as never)
+  const text = await shown($)
+  expect(text).toContain('Background · 1')
+  expect(text).toContain('check the deploy')
+  expect(text).toContain('Ended · 1')
 })
 
 test('the Stop hook reconciles: adds a missed task and cron, finishes a vanished one', async ($, on) => {
