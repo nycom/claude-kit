@@ -1565,8 +1565,12 @@ const startedTask = (e: Record<string, unknown>, r: Record<string, unknown>): Om
   return null
 }
 
+// TaskStop's answer for a task that is no longer running, with its end status when it says one.
+const GONE = /No task found with ID|is not running \(status: (\w+)\)/i
+
 // One press stops it, no confirmation: TaskStop for a shell or a monitor, CronDelete for a
-// cron, ScheduleWakeup's `stop` for a dynamic /loop. An error is toasted and the row stays.
+// cron, ScheduleWakeup's `stop` for a dynamic /loop. An error is toasted and the row stays,
+// unless TaskStop says the task already ended: then the row ends.
 async function stopTask($: EngineInterface, t: BackgroundTask): Promise<void> {
   // A show's row never reaches a real stop, even pressed as the show ends.
   if (t.id.startsWith(DEMO_PREFIX)) {
@@ -1578,7 +1582,13 @@ async function stopTask($: EngineInterface, t: BackgroundTask): Promise<void> {
   const call = t.kind === 'cron' ? { tool: 'CronDelete', id: t.id } : t.kind === 'wakeup' ? { tool: 'ScheduleWakeup', stop: true } : { tool: 'TaskStop', task_id: t.id }
   try {
     const r = await $.tool.call({ ...call, consent } as never)
-    if (r.deny !== undefined || r.isError) throw new Error(r.deny ?? r.text ?? str(r.result))
+    if (r.deny !== undefined || r.isError) {
+      const msg = r.deny ?? r.text ?? str(r.result)
+      // The task already ended (or the engine forgot it): end the row rather than keep a ■ that can never work.
+      const gone = call.tool === 'TaskStop' && r.deny === undefined ? GONE.exec(msg) : null
+      if (gone) return await finishTask($, x => x.id === t.id, gone[1] ?? 'completed')
+      throw new Error(msg)
+    }
   } catch (err) {
     $.ui.toast(tr().stopFailed(bgTitle(t), err instanceof Error ? err.message : String(err)))
     return
@@ -2041,8 +2051,11 @@ export const register: Register = (on, options) => {
     // A stop without a /status block keeps the last one.
     const block = statusOf(e.last_assistant_message ?? '')
     if (block) await update($, status, () => block).catch(() => undefined)
-    const crons = e.session_crons
-    if (!e.background_tasks || !crons) return result
+    if (!e.background_tasks) return result
+    // An absent list means the engine did not say, not that there are none: shells and monitors
+    // still reconcile, crons and wakeups are left as they are.
+    const hasCrons = !!e.session_crons
+    const crons = e.session_crons ?? []
     const live = e.background_tasks.filter(t => t.type === 'shell' || t.type === 'monitor')
     const ids = new Set([...live.map(t => t.id), ...crons.map(c => c.id)])
     // A wakeup's row is keyed by its prompt, which the engine may have clipped.
@@ -2059,7 +2072,7 @@ export const register: Register = (on, options) => {
             .filter(c => !known.has(c.id) && !wakes.some(p => isClipOf(oneLine(c.prompt), p)))
             .map(c => ({ id: c.id, kind: 'cron' as const, text: oneLine(c.prompt), status: 'scheduled' as const, startedAt: at, schedule: oneLine(c.schedule) })),
         ]
-        const isLive = (t: BackgroundTask) => ids.has(t.id) || (t.kind === 'wakeup' && isWakeOf(t.id))
+        const isLive = (t: BackgroundTask) => ids.has(t.id) || (t.kind === 'wakeup' && isWakeOf(t.id)) || (!hasCrons && (t.kind === 'cron' || t.kind === 'wakeup'))
         // A cron takes its next run from the engine, and a run that passed and was replaced becomes
         // lastAt. A job due but not yet fired (the session was busy) lists as now: it stays due.
         const timed = (t: BackgroundTask): BackgroundTask => {
@@ -2085,7 +2098,8 @@ export const register: Register = (on, options) => {
       // The engine clamps an unfired job to its own now, so the "still due" check needs a clock read after the call.
       return reconcile(await $.clock.now(), times)
     }
-    await $.clock.now().then(sync).catch(() => undefined)
+    // Logged, not thrown: a silent failure here left every row running for a whole session (#21).
+    await $.clock.now().then(sync).catch(err => $.ui.log(`savvy-progress: background reconcile failed: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' }))
     return result
   })
 
