@@ -582,6 +582,20 @@ const costOf = (model: string, u: Usage, isRequest: boolean): number => {
 // Haiku 4.5 and the Claude 3 models have a 200K window; the rest, Haiku 5.5 included, 1M.
 const windowOf = (model: string): number => (/haiku-4|claude-3/i.test(model) ? 200_000 : 1_000_000)
 
+// What a bar measures against, so it reads 100% where auto-compact fires. `b` is the main session's
+// /context breakdown: a compaction window set below the model's limit (env, settings, experiment)
+// caps every agent at its threshold; the model's own default scales this agent's window by the same share.
+type Compaction = { rawMaxTokens: number; autoCompactThreshold?: number; isAutoCompactEnabled: boolean; autocompactSource: string }
+export const windowFor = (model: string, b?: Compaction | null): number => {
+  const w = windowOf(model)
+  const t = b?.isAutoCompactEnabled ? b.autoCompactThreshold : undefined
+  if (!t || !b?.rawMaxTokens) return w
+  if (b.autocompactSource === 'model-default' || b.autocompactSource === 'unknown-model') return Math.round((w * t) / b.rawMaxTokens)
+  return Math.min(w, t)
+}
+// The host's compaction settings, read at each spawn; null when the host gives none.
+let compaction: Compaction | null = null
+
 // `savvy-careful`, or `savvy-flow:savvy-careful` when the agents ship in a plugin.
 const tierOf = (type: string): string => {
   const bare = type.replace(/^[^:]*:/, '')
@@ -2136,6 +2150,7 @@ export const register: Register = (on, options) => {
     const brief = briefFor(e, options.stepBrief === 'flow' ? await readRealFlow($).catch(() => null) : null, options.stepBrief)
     const started = await next(brief ? { ...e, prompt: e.prompt + brief } : e)
     if (started.deny !== undefined) return started
+    compaction = await $.session.usage({ breakdown: 'summary' }).then(u => u.context.breakdown ?? null, () => null)
     const at = await $.clock.now()
     // A real agent ends the show and is listed in one step, so no show can start in between and save a list without it.
     // A refused spawn (above) leaves the show playing.
@@ -2159,7 +2174,7 @@ export const register: Register = (on, options) => {
           status: 'running',
           startedAt: at,
           contextTokens: 0,
-          contextMax: windowOf(model),
+          contextMax: windowFor(model, compaction),
           tokens: 0,
           costUsd: 0,
           steps: 0,
@@ -2206,7 +2221,7 @@ export const register: Register = (on, options) => {
                 (usage.cache_read_input_tokens || 0) +
                 (usage.cache_creation_input_tokens || 0) +
                 (usage.output_tokens || 0),
-              contextMax: windowOf(model),
+              contextMax: windowFor(model, compaction),
               tokens:
                 a.tokens +
                 (usage.input_tokens || 0) +
