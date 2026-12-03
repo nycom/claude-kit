@@ -1,7 +1,8 @@
 import { expect, mock, test } from 'claude-code/testing'
 
-// Upstream #57: a teammate in a terminal pane of its own runs no loop here, so its spawn answers a
-// teammateId and no agentId, and no turn.step or turn.complete ever reaches its row.
+// Upstream #57: a teammate in a terminal pane of its own runs no loop here. Its spawn answers its
+// address as both agentId and teammateId (as Claude Code 2.1.330 does in tmux), and no turn.step or
+// turn.complete ever reaches its row. Once its task is done the roster lists it as idle.
 type On = Parameters<Parameters<typeof test>[1]>[1]
 type $T = Parameters<Parameters<typeof test>[1]>[0]
 
@@ -15,7 +16,7 @@ const setup = (on: On) => {
   on('ui.render', (h, e) => h.ui.resolve(e).Text({ children: [''] }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('agent.spawn', (_$, e) =>
-    e.name ? { model: 'claude-opus-5-5', teammateId: `${e.name}@crew` } : { model: 'claude-opus-5-5', agentId: 'w1' },
+    e.name ? { model: 'claude-opus-5-5', agentId: `${e.name}@crew`, teammateId: `${e.name}@crew` } : { model: 'claude-opus-5-5', agentId: 'w1' },
   )
   on('agent.list', () => (listCalls++, { value: roster }) as never)
   on('classic.Stop', () => ({}))
@@ -47,6 +48,16 @@ test('a teammate the roster no longer lists ends at the next stop', async ($, on
   const text = await pane($)
   expect(text).toContain('scout the repo✓')
   expect(text).toContain('1 done')
+  expect(text).not.toContain('1 running')
+})
+
+test('a teammate the roster lists as idle (its task done) ends at the next stop', async ($, on) => {
+  setup(on)
+  await spawn($, 'scout')
+  roster = [{ id: 'scout@crew', teammateId: 'scout@crew', status: 'idle', description: 'scout the repo', type: 'teammate' }]
+  await stop($)
+  const text = await pane($)
+  expect(text).toContain('scout the repo✓')
   expect(text).not.toContain('1 running')
 })
 

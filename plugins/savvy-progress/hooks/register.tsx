@@ -1501,16 +1501,18 @@ async function finishTask($: EngineInterface, isIt: (t: BackgroundTask) => boole
   await setBackground($, list => list.map(t => (isOpen(t) && isIt(t) ? { ...t, status: ended, endedAt: t.endedAt ?? at } : t)))
 }
 
-// A teammate in a pane of its own runs no loop here, so no turn.complete ever ends its row (#57):
-// end it once the roster no longer lists it, or lists it as ended.
+// A teammate in a pane of its own runs no loop here (its agentId is its address), so no turn.step
+// or turn.complete ever reaches its row (#57). Its roster entry is what says it finished: idle once
+// its task is done, then gone when the team ends. An in-process one already ends by turn.complete.
 async function endGoneTeammates($: EngineInterface): Promise<void> {
-  const loose = (await read($, agents)).filter(a => a.status === 'running' && !a.agentId && a.teammateId)
+  const loose = (await read($, agents)).filter(a => a.status === 'running' && a.teammateId)
   if (!loose.length) return
   const roster = await $.agent.list()
   const ended = new Map<string, 'done' | 'failed'>()
   for (const a of loose) {
     const info = roster.find(i => i.teammateId === a.teammateId)
-    if (!info || info.status === 'completed') ended.set(a.id, 'done')
+    // shortcut: an idle teammate woken again by a message stays ended; reopen it here if that matters.
+    if (!info || info.status === 'idle' || info.status === 'completed') ended.set(a.id, 'done')
     else if (info.status === 'failed' || info.status === 'killed') ended.set(a.id, 'failed')
   }
   if (!ended.size) return
