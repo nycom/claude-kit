@@ -15,9 +15,24 @@ jobs:
           node-version: 22
       # Pinned: the mod API changes between releases. Bump it on purpose.
       - run: npm install -g @anthropic-ai/claude-code@2.1.330
-      - run: claude plugin validate .
-      - run: for p in plugins/*/; do claude plugin validate "$p" || exit 1; done
-      - run: claude plugin test plugins/savvy-progress
+      # validate reports type errors as warnings and still exits 0: fail on them here.
+      - name: Validate the catalog and every plugin
+        run: |
+          for p in . plugins/*/; do
+            out=$(claude plugin validate "$p" 2>&1) || { echo "$out"; exit 1; }
+            echo "$out"
+            if grep -q 'error TS' <<<"$out"; then
+              echo "::error::$p: claude plugin validate reports type errors"
+              exit 1
+            fi
+          done
+      - name: Test every plugin that has tests
+        run: |
+          for p in plugins/*/; do
+            if [ -n "$(find "$p" -name node_modules -prune -o \( -name '*.test.ts' -o -name '*.test.tsx' \) -print -quit)" ]; then
+              claude plugin test "$p" || exit 1
+            fi
+          done
   # A PR that changes what ships must raise that plugin's version.
   versions:
     if: github.event_name == 'pull_request'
