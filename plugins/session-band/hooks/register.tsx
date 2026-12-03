@@ -297,6 +297,10 @@ export const register: Register = on => {
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const s = await read($, stats)
     if (e.props.hasSurvey || s.turn === 0 || (await read($, isHidden))) return next(e)
+    // The row sits above what the mods beneath draw (savvy-progress, skins), never in its place.
+    // Claude Code's own placeholder ({ type: 'engine' }) is never nested: the desktop drops a band that nests it.
+    const drawn = await Promise.resolve(next(e)).catch(() => null)
+    const below = drawn && typeof drawn === 'object' && (drawn as { type?: string }).type !== 'engine' ? drawn : null
 
     const ui = $.ui.resolve(e)
     const { Box, Button, Text } = ui
@@ -324,7 +328,7 @@ export const register: Register = on => {
     const tier = tierFor(e.props.bodyColumns)
     const icon = tier >= 3 ? 18 : 22
 
-    return (
+    const row = (
       <Box
         flexDirection="row"
         alignItems="center"
@@ -365,6 +369,13 @@ export const register: Register = on => {
           <Text bold>{`${s.context}%`}</Text>
         </Box>
         <Button key="hide" label="×" role="dismiss" plain dimColor onPress={() => update($, isHidden, () => true)} />
+      </Box>
+    )
+    if (!below) return row
+    return (
+      <Box flexDirection="column">
+        {row}
+        {below}
       </Box>
     )
   })
