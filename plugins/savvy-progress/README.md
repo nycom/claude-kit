@@ -47,7 +47,7 @@ While the clawpit mod is loaded and has taken over (its `takeover` flag is on), 
 - The group of runs that are no longer working is **Ended · N** (done and failed runs alike). Its header collapses it. A run that ends first stays in Running for a moment, with a still done or failed pose and "took m:ss" / "failed after m:ss", until your next prompt (typed, or from the phone over Remote Control; notifications and schedules don't count). Running agents come first, then the 6 that ended last; older finished runs go straight to Ended, so a long unattended run never pushes live work out of view. Then it moves to Ended, which collapses on its own once nothing runs; an expand you make stays until the next run ends. Background shells and monitors don't count as running agents here.
 - On the desktop the Ended group shows the 20 that ended last, agents and background rows alike, and a **+K more ended** line for the rest. The desktop drops a whole panel that grows too large, so when the cards would not fit, the panel draws as many as fit and one **+N more running**, **+N more planned** or **+K more ended** line; the terminal lists everything.
 - Text colours meet 4.5:1 on the light and dark host backgrounds: per-theme tier colours, darker meta text, dark labels on the coloured pills, white on the red flag.
-- A planned task of the `medium` tier is labelled Sonnet.
+- A planned task of the `medium` tier is labelled `Opus · medium`, as the other tiers name their model and effort.
 - After a turn that ends with a `/status` block, the header shows its `STATUS` line and `next gate: <first LEFT item>` (no gate line when nothing is left); a later turn without a block keeps it.
 
 ## Background

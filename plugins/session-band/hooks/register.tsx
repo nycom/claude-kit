@@ -46,9 +46,6 @@ const isBusy = atom({ plugin: 'session-band', key: 'isBusy' } as const, false)
 // The smallest CACHE_NOTIFY_MINUTES already announced since the last answer; 0 none.
 const warned = atom({ plugin: 'session-band', key: 'warned' } as const, 0)
 
-// The Cache mod's own deadline: seeds ours after a reload missed the last turn.complete.
-const cacheModExpiresAt = atom({ plugin: 'Cache', key: 'expiresAt' } as const, null)
-
 const ring = (color: string, glyph: string) =>
   `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24">
     <circle cx="12" cy="12" r="10" fill="none" stroke="${color}" stroke-width="2"/>
@@ -125,7 +122,25 @@ const refresh = async ($: EngineInterface) => {
 }
 
 // Built by notifier/build.sh (macOS): posts the warning under Claude's icon.
-const NOTIFIER = 'notifier/Session Band.app/Contents/MacOS/session-band-notifier'
+const NOTIFIER = 'Session Band.app/Contents/MacOS/session-band-notifier'
+
+// Where the notifier may be, first found wins: build.sh's per-user folder, which an
+// upgrade leaves alone (a marketplace install puts each version in a folder of its
+// own), then the plugin folder, where earlier builds put it.
+const notifierPaths = async ($: EngineInterface) => {
+  const home = await $.env.get('HOME')
+  return [
+    ...(home ? [`${home}/Library/Application Support/session-band/${NOTIFIER}`] : []),
+    `${$.plugin.root}/notifier/${NOTIFIER}`,
+  ]
+}
+
+const findNotifier = async ($: EngineInterface) => {
+  for (const path of await notifierPaths($)) {
+    if (await $.fs.exists(path)) return path
+  }
+  return null
+}
 // The desktop app's id for a local Code session, as its claude:// links take it.
 const HOST_SESSION = /^local_[A-Za-z0-9-]{1,64}$/
 
@@ -156,8 +171,8 @@ const notifyCacheExpiry = async ($: EngineInterface, minutes: number) => {
   const project = (await $.session.cwd()).split('/').filter(Boolean).pop() ?? 'session'
   const message = `Prompt cache expires in ${minutes} min`
 
-  const notifier = `${$.plugin.root}/${NOTIFIER}`
-  if (await $.fs.exists(notifier)) {
+  const notifier = await findNotifier($)
+  if (notifier !== null) {
     const session = await desktopSession($)
     const argv = [
       notifier,
@@ -197,7 +212,7 @@ export const register: Register = on => {
     })
 
     $.clock.every(1000, async () => {
-      const expiresAt = (await read($, cache)).expiresAt ?? (await read($, cacheModExpiresAt))
+      const { expiresAt } = await read($, cache)
       if (expiresAt === null) return
 
       const left = Math.max(0, Math.floor((expiresAt - (await $.clock.now())) / 1000))
@@ -245,6 +260,8 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
+    if (e.agentId !== undefined) return next(e)
+
     const total = (await $.session.usage()).cost?.usd ?? 0
     await update($, stats, s => ({ ...s, turn: s.turn + 1, costAtStart: total, total }))
     await update($, isBusy, () => true)
@@ -300,7 +317,8 @@ export const register: Register = on => {
 
     const ui = $.ui.resolve(e)
     const { Box, Button, Text } = ui
-    const Svg = 'Svg' in ui ? ui.Svg : null
+    // The terminal's element table is completed with an `Svg` that draws nothing: test the surface too.
+    const Svg = e.surface !== 'terminal' && 'Svg' in ui ? ui.Svg : null
     const speed = s.speed === null ? '—' : `${s.speed} tok/s`
     const turnCost = s.turnCost === null ? '—' : usd(s.turnCost)
 

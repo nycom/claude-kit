@@ -21,8 +21,8 @@ const toasts = (on: Parameters<typeof setup>[0]) => {
   mock.env(on, { HOME: '/home/k' })
   on('fs.stat', () => { throw new Error('ENOENT') })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('tool.register', () => ({ value: undefined }))
-  on('command.register', () => ({ value: undefined }))
+  on('tool.register', (_$, e) => ({ value: { tool: e.name } }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
   const out: string[] = []
   on('ui.toast', (_$, e) => (out.push(e.text), { value: undefined }))
   return out
@@ -128,8 +128,8 @@ test('the ignored-stage toast failing does not skip the registrations', { option
   on('fs.stat', () => { throw new Error('ENOENT') })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   const registered: string[] = []
-  on('tool.register', (_$, e) => (registered.push((e as { name: string }).name), { value: undefined }))
-  on('command.register', (_$, e) => (registered.push((e as { name: string }).name), { value: undefined }))
+  on('tool.register', (_$, e) => (registered.push((e as { name: string }).name), { value: { tool: e.name } }))
+  on('command.register', (_$, e) => (registered.push((e as { name: string }).name), { value: { command: e.name } }))
   const out: string[] = []
   on('ui.toast', (_$, e) => {
     out.push(e.text)

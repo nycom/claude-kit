@@ -46,13 +46,12 @@ test('a long failure message is cut to 300 characters', async ($, on) => {
   expect(text).not.toContain('x'.repeat(301))
 })
 
-// Re-entry: the Pane raised again beneath the pane hook's own frame. The hook did not run and
-// its `$` calls reject; the handler answers with the failure line, never next(e)'s blank.
-test('the Pane catch answers a re-entry with the failure line, touching neither $ nor next', async () => {
+// The handler answers with the failure line from the error alone, never next(e)'s blank.
+test('the Pane catch answers a failure with the failure line, touching neither $ nor next', async () => {
   const untouchable = new Proxy({}, { get: () => { throw new Error('$ touched') } })
-  const next = Object.assign(() => { throw new Error('next called') }, { error: { kind: 're-entry', budget: 1000 }, called: false })
+  const next = Object.assign(() => { throw new Error('next called') }, { error: { kind: 'timeout', message: 'too slow', budget: 1000 }, called: false })
   const drawn = JSON.stringify(await paneFailed(untouchable as never, untouchable as never, next as never))
-  expect(drawn).toContain('savvy-progress could not draw this pane: re-entry')
+  expect(drawn).toContain('savvy-progress could not draw this pane: timeout: too slow')
 })
 
 test('the failure line keeps no control character from the error message', async () => {

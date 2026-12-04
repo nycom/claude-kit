@@ -32,9 +32,9 @@ const CAST: Cast[] = [
   { id: 'plan', type: 'savvy-flow:savvy-fable', description: 'Architecture plan', model: 'claude-fable-5-2', effort: 'high', from: 2, to: 12, tier: 'fable', notes: ['Read the map', 'Pick seams', 'Order tasks', 'Write the plan'] },
   { id: 'hero', type: 'savvy-flow:savvy-heavy', description: 'Hero section implement', model: 'claude-opus-5-5', effort: 'high', from: 5, to: 27, tier: 'heavy', notes: ['Write tests', 'Build layout', 'Wire animation', 'Fix contrast', 'Self-review'] },
   { id: 'review', type: 'savvy-flow:savvy-careful', description: 'API schema review', model: 'claude-opus-5-5', from: 6, to: 22, tier: 'careful', notes: ['Read the diff', 'Check contracts', 'Trace callers', 'Write findings'] },
-  { id: 'tests', type: 'savvy-flow:savvy-medium', description: 'Checkout tests', model: 'claude-sonnet-5-5', from: 7, to: 29, tier: 'medium', notes: ['Repro flow', 'Write e2e', 'Run the gate', 'Stabilise', 'Report'], fails: [10, 12, 14], recover: 19 },
+  { id: 'tests', type: 'savvy-flow:savvy-medium', description: 'Checkout tests', model: 'claude-opus-5-5', effort: 'medium', from: 7, to: 29, tier: 'medium', notes: ['Repro flow', 'Write e2e', 'Run the gate', 'Stabilise', 'Report'], fails: [10, 12, 14], recover: 19 },
   { id: 'design', type: 'savvy-flow:savvy-light', description: 'Landing page design', model: 'claude-haiku-5-5', from: 8, to: 26, tier: 'light', notes: ['Moodboard', 'Type scale', 'Hero comp', 'Hand-off'], ask: [15, 21, 'Dark or light hero for launch day?'] },
-  { id: 'copy', type: 'savvy-flow:savvy-medium', description: 'Pricing copy', model: 'claude-sonnet-5-5', from: 13, to: 31, tier: 'medium', notes: ['Read the brief', 'Draft tiers', 'Tighten'] },
+  { id: 'copy', type: 'savvy-flow:savvy-medium', description: 'Pricing copy', model: 'claude-opus-5-5', effort: 'medium', from: 13, to: 31, tier: 'medium', notes: ['Read the brief', 'Draft tiers', 'Tighten'] },
   { id: 'docs', type: 'general-purpose', description: 'Release notes docs', model: 'claude-sonnet-5-5', from: 22, to: 31, ends: 'failed', tier: 'light', notes: ['Collect changes', 'Draft notes', 'Link PRs'] },
   // The retry: round 2 of the same task, which lands.
   { id: 'docs-2', type: 'general-purpose', description: 'Release notes docs', model: 'claude-sonnet-5-5', from: 31, to: 37, round: 2, tier: 'light', notes: ['Collect changes', 'Draft notes', 'Link PRs'] },
@@ -97,6 +97,7 @@ const castOf = (style: DemoStyle): Cast[] =>
     ? CAST
     : CAST.map(c => {
         const l = FUN.cast[c.id.replace(/-\d+$/, '')]
+        if (l === undefined) return c
         return { ...c, description: l.description, notes: l.notes, ask: c.ask && l.ask ? [c.ask[0], c.ask[1], l.ask] : c.ask }
       })
 

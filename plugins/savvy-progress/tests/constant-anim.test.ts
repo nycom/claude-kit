@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { imgOf, MARK, PROPS, setup as setupHost } from './drawing'
-import type { $T, Node, OnT } from './drawing'
+import type { $T, Drawing, Node, OnT } from './drawing'
 
 // A desktop Svg is an image: any change in its source is a new image whose animations start
 // over. So every looping drawing has a source that no tick, step, token count or clock reading
@@ -26,7 +26,7 @@ const tokens = async ($: $T) => {
 const isAnimated = (src: string): boolean => /class="spin"|class="c-\w+ run"|@keyframes (tw|gl)\{/.test(src)
 
 // Every drawing in drawing order, and the tree's shape with each drawing marked animated or data.
-const draw = async ($: $T, mount: () => ReturnType<$T['ui']['mount']>) => {
+const draw = async ($: $T, mount: () => Promise<Drawing>) => {
   const ui = await mount()
   const nodes = (await ui.findAll({})) as unknown as Node[]
   const [root] = nodes
@@ -117,7 +117,7 @@ test('desktop band: the glow and the crab keep byte-identical drawings while pro
 // A Client under one key is kept across redraws and draws again only on new props: the card's
 // platter lives in one, keyed by its run, its props nothing a tick, step or token touches.
 type ClientNode = { type: string; key?: string; props?: { key?: string; module?: string; props?: { source?: string } } }
-const markOf = async (ui: Awaited<ReturnType<$T['ui']['mount']>>, key: string) =>
+const markOf = async (ui: Drawing, key: string) =>
   ((await ui.findAll({ type: 'Client' })) as unknown as ClientNode[]).find(n => (n.props?.key ?? n.key) === key)
 
 test('desktop pane: a running card draws its platter in a Client keyed by its run, with byte-identical props across a tick, a step, tokens and the clock', async ($, on) => {
