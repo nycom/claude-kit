@@ -9,6 +9,9 @@ const answer = async ($: $T) => {
 }
 const demo = ($: $T, args: string) => $.command.run({ command: 'session_data', args } as never)
 
+// Tests that run the clock for many minutes tick once a second: more than the default 5 s on a busy machine.
+const LONG = { timeoutMs: 20000 } as never
+
 const TEN = 'demo: Prompt cache expires in 10 min'
 const FIVE = 'demo: Prompt cache expires in 5 min'
 
@@ -30,7 +33,7 @@ test('a host expiry 5 minutes out counts down from 05:00 and sends no warning', 
   expect(host.ran).toEqual([])
 })
 
-test('a host expiry 30 minutes out warns at 10 and 5 minutes left', async ($, on) => {
+test('a host expiry 30 minutes out warns at 10 and 5 minutes left', LONG, async ($, on) => {
   const { clock, host } = setup(on)
   host.promptCache = cached(T0 + 30 * MINUTE)
   await start($)
@@ -52,7 +55,7 @@ test('a host expiry exactly 10 minutes out skips the 10-minute warning and sends
   expect(host.pushed).toEqual([FIVE])
 })
 
-test('an expiry the host moves later while idle is followed and sends no warning', async ($, on) => {
+test('an expiry the host moves later while idle is followed and sends no warning', LONG, async ($, on) => {
   const { clock, host } = setup(on)
   host.promptCache = cached(T0 + 30 * MINUTE)
   await start($)
@@ -67,7 +70,7 @@ test('an expiry the host moves later while idle is followed and sends no warning
   expect(await bandText($)).toContain('50:00')
 })
 
-test('a host expiry is re-read before a warning is sent', async ($, on) => {
+test('a host expiry is re-read before a warning is sent', LONG, async ($, on) => {
   const { clock, host } = setup(on)
   host.promptCache = cached(T0 + 30 * MINUTE + 30_000)
   await start($)
@@ -112,7 +115,7 @@ test('a demo deadline is not overwritten by the host re-read, and the next answe
   expect(await bandText($)).toContain('58:00')
 })
 
-test('without promptCache: 60:00, warnings at 50 and 55 minutes, and idle time never reads usage', async ($, on) => {
+test('without promptCache: 60:00, warnings at 50 and 55 minutes, and idle time never reads usage', LONG, async ($, on) => {
   const { clock, host } = setup(on)
   await start($)
   await answer($)
@@ -126,7 +129,7 @@ test('without promptCache: 60:00, warnings at 50 and 55 minutes, and idle time n
   expect(host.usageReads).toBe(reads)
 })
 
-test('ttl 1h without expiresAt keeps the 60-minute countdown and both warnings', async ($, on) => {
+test('ttl 1h without expiresAt keeps the 60-minute countdown and both warnings', LONG, async ($, on) => {
   const { clock, host } = setup(on)
   host.promptCache = { isWarm: false, ttl: '1h' }
   await start($)
@@ -139,7 +142,7 @@ test('ttl 1h without expiresAt keeps the 60-minute countdown and both warnings',
   expect(host.pushed).toEqual([TEN, FIVE])
 })
 
-test('a promptCache with neither expiresAt nor ttl falls back to the 60-minute timer', async ($, on) => {
+test('a promptCache with neither expiresAt nor ttl falls back to the 60-minute timer', LONG, async ($, on) => {
   const { clock, host } = setup(on)
   host.promptCache = {}
   await start($)
