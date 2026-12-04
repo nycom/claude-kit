@@ -118,6 +118,8 @@ declare module 'claude-code' {
       need?: SessionNeed | null
       /** The validated `stages` entries, "word=phase[+done][+finish]", lower-case. */
       stages: string[]
+      /** The atom contract's version, written at boot. Missing means 1 (builds up to 1.5.0). */
+      contract?: number
     }
   }
 }

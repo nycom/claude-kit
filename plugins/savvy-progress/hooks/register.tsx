@@ -21,6 +21,10 @@ const status = atom({ plugin: 'savvy-progress', key: 'status' } as const, null)
 const stagesAtom = atom({ plugin: 'savvy-progress', key: 'stages' } as const, [] as string[])
 const mainTurn = atom({ plugin: 'savvy-progress', key: 'mainTurn' } as const, false)
 const need = atom({ plugin: 'savvy-progress', key: 'need' } as const, null)
+// The atom contract's version, for readers such as clawpit. Missing reads as 1 (builds up to 1.5.0).
+// A new number only when an atom changes shape; adding an optional field keeps it.
+const CONTRACT = 1
+const contract = atom({ plugin: 'savvy-progress', key: 'contract' } as const, CONTRACT)
 
 // Every looping image is redrawn on the page's main thread each frame: only the most recent runs
 // of the pane loop, the rest hold their first frame. Which ones changes only as runs start and end.
@@ -1845,6 +1849,7 @@ const boot = ($: EngineInterface): Promise<void> => {
 }
 async function startUp($: EngineInterface): Promise<void> {
   lang = await detectLang($, bootOptions.language)
+  await update($, contract, () => CONTRACT)
   await update($, stagesAtom, () => stageEntries)
   await $.tool.register({
     name: 'progress',
