@@ -36,6 +36,9 @@ jobs:
               exit 1
             fi
           done
+      # CONTRACT.md's settings against plugin.json; the stage words in code against plugin.json.
+      - name: The written contract matches the manifests
+        run: bash .github/scripts/contract.sh
       - name: Each mod still registers its tools and commands
         if: matrix.names
         run: |
