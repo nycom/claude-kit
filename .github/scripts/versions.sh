@@ -2,7 +2,7 @@
 # Plugin versions in CI.
 #   check <base>          a PR that changes a plugin must raise its plugin.json version
 #   beta <base> <pr> <n>  tag the PR as a prerelease, changed plugins at <version>-beta.<pr>.<n>
-#   release               on main: tag and release every plugin version not released yet
+#   release               on main: tag (<name>-v<version> and <name>--v<version>) and release every plugin version not released yet
 #   prune <pr>            drop a closed PR's beta prereleases
 set -euo pipefail
 
@@ -61,10 +61,16 @@ release() {
       if [ -n "$(git diff --name-only "$tag" HEAD -- "$d" | grep -vE "$IGNORE" || true)" ]; then
         echo "::error file=$(manifest "$d")::$d changed since $tag without a new version: bump it in a PR"; fail=1; continue
       fi
-      gh release view "$tag" >/dev/null 2>&1 && continue
     else
       git tag "$tag" && git push -q origin "refs/tags/$tag"
     fi
+    # Version ranges resolve only against <name>--v<version>: add it beside the -v tag, on the same commit. Never moved once there.
+    dual="$name--v$v"
+    if ! git rev-parse -q --verify "refs/tags/$dual" >/dev/null; then
+      git tag "$dual" "$tag^{commit}"
+      git push -q origin "refs/tags/$dual"
+    fi
+    gh release view "$tag" >/dev/null 2>&1 && continue
     prev=$(git tag -l "$name-v*" --sort=-v:refname | grep -vxF "$tag" | head -1 || true)
     gh release create "$tag" --title "$name $v" --generate-notes ${prev:+--notes-start-tag "$prev"}
   done

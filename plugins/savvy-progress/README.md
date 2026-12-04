@@ -39,6 +39,15 @@ The main session can need you too. The `sessionNeed` option (string, default `un
 
 While the clawpit mod is loaded and has taken over (its `takeover` flag is on), savvy-progress stands down in two places: the band above the prompt draws nothing on the desktop, where clawpit draws its own, and the panel no longer opens by itself. Other surfaces, such as the terminal, keep the band. The auto-open stand-down is session-wide, not per surface (known limit): a terminal attached to the same session gets no auto-open either. The tools, the atoms, the toasts and `/agents-info` keep working.
 
+### Atom contract version
+
+Other plugins read savvy's atoms (`flow`, `agents`, `background`, `need`, `stages`, `status`). Since 1.6.0 savvy also writes the version of that contract, so a reader can tell builds apart:
+
+- **Where:** plugin state, plugin `savvy-progress`, key `contract` (read it as `read($, { plugin: 'savvy-progress', key: 'contract' })`). It is a key of its own: no atom changes shape.
+- **Type and value:** a number, `1`, written at boot (again after a reload, always the same value).
+- **Missing:** treat it as `1`. Builds up to 1.5.0 write no key and ship the same shapes.
+- **Changes:** the number goes up only when an atom changes shape. A new optional field keeps it. `2` is held for the headless savvy, whose UI moves to clawpit.
+
 ## Panel behaviour
 
 - The panel opens by itself when any subagent starts, once per flow (not while clawpit has taken over, see above); closing it is not undone until the next flow. The `autoOpen` option set to `savvy` limits that to savvy workers and plans.
