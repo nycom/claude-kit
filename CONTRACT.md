@@ -6,7 +6,7 @@ The names and shapes other plugins, skills and forks build on. Contract version 
 
 What guards it:
 
-- `plugins/savvy-progress/tests/contract.test.ts`: tools, params, tiers, default stage words, the label rule, the contract version, and every atom key with the fields a scripted run fills. Four optional fields need a run of their own and are pinned by the types and their own tests: `AgentRun.teammateId` (`teammates.test.ts`), `Flow.source` (`watch.test.ts`), `BackgroundTask.endedAt` and `lastAt` (`background.test.ts`). `theme` is pinned by `theme.test.ts`.
+- `plugins/savvy-progress/tests/contract.test.ts`: tools, params, tiers, default stage words, the label rule, the contract version, and every atom key with the fields a scripted run fills. Five optional fields need a run of their own and are pinned by the types and their own tests: `AgentRun.teammateId` (`teammates.test.ts`), `AgentRun.endReason` (`stopped.test.ts`), `Flow.source` (`watch.test.ts`), `BackgroundTask.endedAt` and `lastAt` (`background.test.ts`). `theme` is pinned by `theme.test.ts`.
 - `plugins/savvy-progress/tests/defaults.test.ts`: the exact registration text at default options.
 - `.github/scripts/contract.sh`: the settings below against `plugin.json`, and the default stage words in code against `plugin.json`.
 - `.github/scripts/registered.sh`: the tools and commands each mod registers, on the newest pinned Claude Code.
@@ -91,8 +91,9 @@ The default words are the `stages` default above: `implement`, `review`, `fix`, 
 Plugin state under `savvy-progress` (types in `plugins/savvy-progress/types/index.d.ts`):
 
 - `flow`: `Flow | null`: `title, total, done, running, phase, isFinished, tasks[{title, tier, after[], model?, effort?}], doneTitles?, source?`
-- `agents`: `AgentRun[]`, the last 200: `id, agentId?, teammateId?, type, description, model, modelFamily?, modelVersion?, modelLong?, effort?, status (running, done, failed), startedAt, endedAt?, contextTokens, contextMax, tokens, costUsd, steps, round, stepDone?, stepTotal?, stepNote?, failedAttempts?, failNote?, failLine?, blocked?, heldDone?`
+- `agents`: `AgentRun[]`, the last 200: `id, agentId?, teammateId?, type, description, model, modelFamily?, modelVersion?, modelLong?, effort?, status (running, done, failed), startedAt, endedAt?, contextTokens, contextMax, tokens, costUsd, steps, round, stepDone?, stepTotal?, stepNote?, failedAttempts?, failNote?, failLine?, blocked?, heldDone?, endReason?`
   - `costUsd` is US dollars, an estimate from token counts. `tokens` leaves out cache reads.
+  - `endReason` (since savvy-progress 1.7.0) says why a `failed` run ended: `aborted` whenever the host marks the turn aborted, else its `turn.complete` reason (`error` or `refusal`), or `killed` for a teammate the roster reports killed. Absent on other runs, on a teammate the roster reports failed, on a run that works again, and on runs from older builds. The status stays `failed`; savvy draws `aborted` and `killed` as stopped.
 - `background`: `BackgroundTask[]`: `id, kind (shell, monitor, cron, wakeup), text, status (running, scheduled, done, failed), startedAt, endedAt?, schedule?, nextAt?, lastAt?`
 - `need`: `{ text, since, source: ask | tool } | null`
 - `stages`: the validated stage entries, `word=phase[+done][+finish]`, lower-case
@@ -212,6 +213,7 @@ savvy-progress.field:AgentRun.failNote
 savvy-progress.field:AgentRun.failLine
 savvy-progress.field:AgentRun.blocked
 savvy-progress.field:AgentRun.heldDone
+savvy-progress.field:AgentRun.endReason
 savvy-progress.field:BackgroundTask.id
 savvy-progress.field:BackgroundTask.kind
 savvy-progress.field:BackgroundTask.text
@@ -257,3 +259,4 @@ session-band.field:Cache.armedSeconds
 ## Changes
 
 - 2026-12-05: this file. Contract 1 written down as shipped in savvy-progress 1.6.0, session-band 0.2.3 and savvy-flow 1.2.2. Nothing changed. session-band 0.2.4 ships beside it with no new or renamed name: a reload fix, and `stats.context` counts against the auto-compact window when the host reports one (still a percent, 0 to 100).
+- 2026-12-05: savvy-progress 1.7.0 adds the optional `AgentRun.endReason`. No other change; the contract version stays 1.
