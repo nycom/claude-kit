@@ -47,6 +47,8 @@ const TIERS: readonly string[] = ['fable', 'heavy', 'careful', 'medium', 'light'
 const MAX_TASKS = 200
 const MAX_AFTER = 20
 const MAX_TITLE = 120
+// A task's own model or effort.
+const MAX_LABEL = 40
 const ACCENT = '#8f8cf4'
 const DONE = '#5fbf8f'
 const THEME_FILE = '.local/state/omarchy/current/theme/colors.toml'
@@ -60,7 +62,7 @@ type ProgressInput = {
   done?: number
   phase?: Phase
   finished?: boolean
-  tasks?: { title?: string; tier?: string; after?: number[] }[]
+  tasks?: { title?: string; tier?: string; after?: number[]; model?: string; effort?: string }[]
   blocked?: string
 }
 
@@ -328,6 +330,9 @@ const tierName = (v: string): string => {
   return TIERS.includes(t) ? t : ''
 }
 
+// A task's own model or effort, kept only when it names one.
+const own = (key: 'model' | 'effort', v: unknown) => (typeof v === 'string' && oneLine(v) ? { [key]: clip(oneLine(v), MAX_LABEL) } : {})
+
 const cleanTasks = (tasks: ProgressInput['tasks']): PlannedTask[] | undefined =>
   tasks
     ?.filter(t => oneLine(t.title))
@@ -336,6 +341,8 @@ const cleanTasks = (tasks: ProgressInput['tasks']): PlannedTask[] | undefined =>
       title: clip(oneLine(t.title), MAX_TITLE),
       tier: tierName(t.tier ?? ''),
       after: (t.after ?? []).filter(n => Number.isInteger(n) && n > 0).slice(0, MAX_AFTER),
+      ...own('model', t.model),
+      ...own('effort', t.effort),
     }))
 
 const merge = (prev: Flow | null, input: ProgressInput): Flow => {
@@ -1346,11 +1353,17 @@ const agentAlt = (a: AgentRun): string => {
   return `${a.description}: ${modelName(a.model)}, ${status}${flag}`
 }
 
+// A planned task's "Model · effort": each part the task names wins over its tier's.
+const plannedModel = (p: PlannedTask, tier: string): string => {
+  const [model = '', effort = ''] = (TIER_MODEL[tier] ?? '').split(' · ')
+  return [p.model ? modelName(p.model) : model, p.effort ?? effort].filter(Boolean).join(' · ')
+}
+
 const plannedSvg = (W: number, p: Planned): string => {
   const tier = p.tier in TIER_COLOR ? p.tier : 'other'
   const color = colorOf(tier)
   const textW = W - TEXT_X - 22
-  const meta = [TIER_MODEL[tier] ?? '']
+  const meta = [plannedModel(p, tier)]
   if (p.after.length) meta.push(`${tr().after} ${p.after.join(', ')}`)
   return svg(
     W,
@@ -1840,6 +1853,8 @@ async function startUp($: EngineInterface): Promise<void> {
               title: { type: 'string', description: 'A few words; reused verbatim as the Agent description.' },
               tier: { type: 'string', enum: [...TIERS] },
               after: { type: 'array', items: { type: 'integer' }, description: 'Numbers of the tasks this one waits for.' },
+              model: { type: 'string', description: "Optional: the model the task runs on (for example sonnet), shown in place of the tier's." },
+              effort: { type: 'string', description: "Optional: its effort (for example medium), shown in place of the tier's." },
             },
             required: ['title', 'tier'],
           },
@@ -2609,7 +2624,7 @@ export const register: Register = (on, options) => {
                   </Text>
                   <Text dimColor wrap="truncate-end">
                     {'  '}
-                    {tier} · {TIER_MODEL[tier] ?? ''}
+                    {tier} · {plannedModel(pl, tier)}
                     {pl.after.length ? ` · ${s.after} ${pl.after.join(', ')}` : ''}
                   </Text>
                 </Box>
