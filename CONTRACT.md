@@ -108,7 +108,7 @@ savvy also reads `skins.theme` and `clawpit.takeover`.
 ## session-band
 
 - Command `/session_data`: no argument toggles the band; `demo <minutes>`, `width`.
-- Atoms under `session-band`: `stats { turn, speed, turnCost, total, context, costAtStart }`, `cache { expiresAt, secondsLeft, source?, armedSeconds? }`, `isHidden`, `isBusy`, `warned`.
+- Atoms under `session-band`: `stats { turn, speed, turnCost, total, context, costAtStart }` (`context` is a percent from 0 to 100, of the auto-compact window when the host reports one, since 0.2.4), `cache { expiresAt, secondsLeft, source?, armedSeconds? }`, `isHidden`, `isBusy`, `warned`.
 
 ## Surface list
 
@@ -256,4 +256,4 @@ session-band.field:Cache.armedSeconds
 
 ## Changes
 
-- 2026-12-05: this file. Contract 1 written down as shipped in savvy-progress 1.6.0, session-band 0.2.3 and savvy-flow 1.2.2. Nothing changed. session-band 0.2.4 (its reload fix) ships beside it with no surface change.
+- 2026-12-05: this file. Contract 1 written down as shipped in savvy-progress 1.6.0, session-band 0.2.3 and savvy-flow 1.2.2. Nothing changed. session-band 0.2.4 ships beside it with no new or renamed name: a reload fix, and `stats.context` counts against the auto-compact window when the host reports one (still a percent, 0 to 100).

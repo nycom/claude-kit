@@ -155,15 +155,27 @@ const tierFor = (columns: number) => {
 // Last measured width, for `/session_data width` while tuning TIER_MIN; debug only.
 let lastColumns: number | null = null
 
-const refresh = async ($: EngineInterface) => {
-  const usage = await $.session.usage()
+// The fill is of the auto-compact window when the host's /context summary gives it (most 1M models
+// compact at about 367k of 400k since Claude Code 2.1.334), else of the model's window. The summary
+// runs a /context analysis, so only the main turn's end asks for it; model steps and subagent turns
+// fill against the window it last gave. Past the window it shows 100.
+let compactWindow: number | undefined
+const refresh = async ($: EngineInterface, withBreakdown = false) => {
+  const usage = await (withBreakdown ? $.session.usage({ breakdown: 'summary' }) : $.session.usage())
   const { cost, context } = usage
+  const breakdown = context.breakdown
+  if (breakdown) compactWindow = breakdown.rawMaxTokens
+  const fill = breakdown
+    ? breakdown.percentage
+    : compactWindow && context.tokens !== undefined
+      ? (context.tokens / compactWindow) * 100
+      : context.percent
   const total = cost?.usd ?? 0
   await update($, stats, s => ({
     ...s,
     total,
     turnCost: total - s.costAtStart,
-    context: context.percent ?? s.context,
+    context: fill === undefined ? s.context : Math.min(100, Math.round(fill)),
   }))
   return usage
 }
@@ -414,6 +426,10 @@ export const register: Register = on => {
       })
       await update($, isBusy, () => false)
       await update($, warned, () => 0)
+      // After the countdown is armed: the summary can be slow, or fail (over a remote connection).
+      await refresh($, true).catch((err: unknown) => {
+        $.ui.log(`session-band: no context breakdown: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' })
+      })
     }
 
     return result
