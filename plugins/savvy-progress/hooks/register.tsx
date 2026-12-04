@@ -581,6 +581,36 @@ const costOf = (model: string, u: Usage, isRequest: boolean): number => {
 // Haiku 4.5 and the Claude 3 models have a 200K window; the rest, Haiku 5.5 included, 1M.
 const windowOf = (model: string): number => (/haiku-4|claude-3/i.test(model) ? 200_000 : 1_000_000)
 
+// What a bar measures against, so it reads 100% where auto-compact fires. `b` is the main session's
+// /context breakdown, whose `rawMaxTokens` is already the compaction window for every source and whose
+// threshold sits a fixed buffer below it. It holds for an agent on the main session's model; for another
+// model only an `env` window applies (settings, catalog and experiment windows are per model), so the
+// agent's own window less the same buffer. Anything else: the model's own window, as before.
+type Compaction = { rawMaxTokens: number; autoCompactThreshold?: number; isAutoCompactEnabled: boolean; autocompactSource: string; model?: string }
+const bareModel = (m: string): string => m.replace(/\[[^\]]*\]/g, '').trim().toLowerCase()
+export const windowFor = (model: string, b?: Compaction | null, mainModel?: string): number => {
+  const w = windowOf(model)
+  const t = b?.isAutoCompactEnabled ? b.autoCompactThreshold : undefined
+  if (!b || !t || !b.rawMaxTokens) return w
+  const main = mainModel || b.model
+  if (main && bareModel(main) === bareModel(model)) return t
+  if (b.autocompactSource === 'env') return Math.max(1, Math.min(w, b.rawMaxTokens) - (b.rawMaxTokens - t))
+  return w
+}
+// The host's compaction settings: undefined until read (and again after each main turn, as they may
+// change), null when the host gives none. `mainModel` is the session's model, from the last spawn.
+let compaction: Compaction | null | undefined
+let mainModel: string | undefined
+const compactionOf = async ($: EngineInterface): Promise<Compaction | null> => {
+  if (compaction !== undefined) return compaction
+  try {
+    compaction = (await $.session.usage({ breakdown: 'summary' })).context.breakdown ?? null
+  } catch {
+    compaction = null
+  }
+  return compaction
+}
+
 // `savvy-careful`, or `savvy-flow:savvy-careful` when the agents ship in a plugin.
 const tierOf = (type: string): string => {
   const bare = type.replace(/^[^:]*:/, '')
@@ -2135,6 +2165,8 @@ export const register: Register = (on, options) => {
     const brief = briefFor(e, options.stepBrief === 'flow' ? await readRealFlow($).catch(() => null) : null, options.stepBrief)
     const started = await next(brief ? { ...e, prompt: e.prompt + brief } : e)
     if (started.deny !== undefined) return started
+    mainModel = e.parentModel || mainModel
+    const cap = await compactionOf($)
     const at = await $.clock.now()
     // A real agent ends the show and is listed in one step, so no show can start in between and save a list without it.
     // A refused spawn (above) leaves the show playing.
@@ -2158,7 +2190,7 @@ export const register: Register = (on, options) => {
           status: 'running',
           startedAt: at,
           contextTokens: 0,
-          contextMax: windowOf(model),
+          contextMax: windowFor(model, cap, mainModel),
           tokens: 0,
           costUsd: 0,
           steps: 0,
@@ -2181,6 +2213,12 @@ export const register: Register = (on, options) => {
     return started
   })
 
+  // The engine measures after each main turn: the compaction settings are read again when next needed.
+  on('session.measure', ($, e, next) => {
+    compaction = undefined
+    return next(e)
+  })
+
   // Each model request of a subagent: live context, tokens and cost.
   on('turn.step', async function* ($, e, next) {
     const agentId = e.agentId
@@ -2191,6 +2229,7 @@ export const register: Register = (on, options) => {
     if (!agentId || !usage) return result
 
     const model = usage.model || e.model
+    const cap = await compactionOf($)
     await update($, agents, list =>
       list.map((a): AgentRun =>
         a.agentId !== agentId
@@ -2205,7 +2244,7 @@ export const register: Register = (on, options) => {
                 (usage.cache_read_input_tokens || 0) +
                 (usage.cache_creation_input_tokens || 0) +
                 (usage.output_tokens || 0),
-              contextMax: windowOf(model),
+              contextMax: windowFor(model, cap, mainModel),
               tokens:
                 a.tokens +
                 (usage.input_tokens || 0) +
