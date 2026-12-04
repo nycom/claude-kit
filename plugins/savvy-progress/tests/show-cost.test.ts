@@ -20,7 +20,7 @@ const drawn = async ($: $T, surface: string) => {
   return { out }
 }
 const drawCompact = async ($: $T) => {
-  const ui = await $.ui.mount({ plugin: 'savvy-progress', surface: 'desktop', component: 'Pane', requestId: 'savvy-agents', props: { bodyColumns: 120, hasSurvey: false, maxRows: 5 } } as never)
+  const ui = await $.ui.mount({ plugin: 'savvy-progress', surface: 'desktop', component: 'Pane', requestId: 'savvy-agents', props: { bodyColumns: 120, hasSurvey: false, maxRows: 5 } as never })
   await ui.post({ press: true }, { in: 'compact' })
   const all = (await ui.findAll({})) as unknown as { text?: string; props?: { alt?: string; source?: string; props?: { source?: string; alt?: string } } }[]
   const out = all.map(n => `${n.text ?? ''}${n.props?.alt ?? ''}${n.props?.source ?? ''}${n.props?.props?.alt ?? ''}${n.props?.props?.source ?? ''}`).join('|')

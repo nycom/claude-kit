@@ -1,4 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { $T, OnT } from './drawing'
 
 const STEP = 'mcp__savvy-progress__step'
 
@@ -79,7 +80,7 @@ test('step flags failed and blocked workers, toasting once per reason', async ($
   expect(await shown('Pane')).not.toContain('first total| Failed')
 })
 
-const setup = (on: Parameters<Parameters<typeof test>[1]>[1], below = '', toasts: string[] = []) => {
+const setup = (on: OnT, below = '', toasts: string[] = []) => {
   mock.clock(on)
   on('ui.render', (h, e) => h.ui.resolve(e).Text({ children: [below] }))
   on('ui.toast', (_$, e) => (toasts.push(e.text), { value: undefined }))
@@ -88,9 +89,9 @@ const setup = (on: Parameters<Parameters<typeof test>[1]>[1], below = '', toasts
   on('turn.complete', () => ({ text: '' }))
   on('prompt.submit', (_$, e) => ({ text: e.text }))
 }
-const spawnW1 = ($: Parameters<Parameters<typeof test>[1]>[0]) =>
+const spawnW1 = ($: $T) =>
   $.agent.spawn({ tool_use_id: 't', prompt: '', description: 'pick db', subagentType: 'general-purpose', provider: 'claude', parentModel: 'x', background: false, fork: false } as never)
-const mountText = async ($: Parameters<Parameters<typeof test>[1]>[0], surface: 'terminal' | 'desktop', component: 'Pane' | 'AbovePrompt') => {
+const mountText = async ($: $T, surface: 'terminal' | 'desktop', component: 'Pane' | 'AbovePrompt') => {
   const ui = await $.ui.mount({ plugin: 'savvy-progress', surface, component, requestId: component === 'Pane' ? 'savvy-agents' : undefined, props: { bodyColumns: 120, hasSurvey: false, maxRows: 5 } as never })
   const all = await ui.findAll({})
   const text = all.map(n => `${n.text ?? ''}${(n as { props?: { alt?: string } }).props?.alt ?? ''}`).join('|')
@@ -111,7 +112,7 @@ test('an ended worker is no longer flagged: the band chip and the card clear', a
   expect(await mountText($, 'terminal', 'Pane')).not.toContain('Needs input')
 })
 
-const stepW1 = ($: Parameters<Parameters<typeof test>[1]>[0], extra: Record<string, unknown> = {}) =>
+const stepW1 = ($: $T, extra: Record<string, unknown> = {}) =>
   $.tool.call({ tool: STEP, done: 1, total: 4, ...extra, agentId: 'w1' } as never)
 
 test('toasts fire on crossings only: failed at the third, blocked on a new question', async ($, on) => {
@@ -154,7 +155,7 @@ test('an ended worker drops the failed flag but keeps the count in its meta', as
   expect(terminal).not.toContain('Failed')
   expect(terminal).toContain('failed ×3')
   const ui = await $.ui.mount({ plugin: 'savvy-progress', surface: 'desktop', component: 'Pane', requestId: 'savvy-agents', props: { bodyColumns: 120, hasSurvey: false, maxRows: 5 } as never })
-  const card = (await ui.findAll({ type: 'Svg' })).map(n => String((n as { props: { source: string; alt: string } }).props.source + n.props.alt)).join('')
+  const card = (await ui.findAll({ type: 'Svg' })).map(n => String((n as unknown as { props: { source: string; alt: string } }).props.source + n.props['alt'])).join('')
   expect(card).not.toContain('Failed')
   expect(card).toContain('error · failed ×3')
   await ui.unmount()
@@ -167,11 +168,11 @@ for (const surface of ['terminal', 'desktop'] as const) {
     await $.tool.call({ tool: STEP, done: 1, blocked: 'Postgres or SQLite?', agentId: 'w1' } as never)
     const drawn = await mountText($, surface, 'AbovePrompt')
     const ui = await $.ui.mount({ plugin: 'savvy-progress', surface, component: 'AbovePrompt', props: { bodyColumns: 120, hasSurvey: false, maxRows: 5 } as never })
-    const [band] = await ui.findAll({})
+    const band = ((await ui.findAll({})) as unknown as Tree[])[0]!
     // The flag row first, then what the mods beneath drew.
     expect(band.children.map(c => c.type)).toEqual(['Box', 'Text'])
     expect(JSON.stringify(band.children[0])).toContain('needs attention')
-    expect(band.children[1].children).toEqual(['other mod'])
+    expect(band.children[1]!.children).toEqual(['other mod'])
     await ui.unmount()
   })
 }
@@ -185,6 +186,8 @@ test('a third failure with a new question in one call toasts both', async ($, on
   expect(toasts).toEqual(['agent pick db: needs input — Postgres or SQLite?', 'agent pick db: failed 3 times'])
 })
 
+// A drawn element as the band tests walk it.
+type Tree = { type: string; children: Tree[] }
 type Drawn = { type: string; props?: { width?: number; gap?: number; label?: string }; children?: (Drawn | string)[] }
 // Cells a terminal row takes: fixed-width boxes by width, text by length, rows add their gaps.
 const cells = (n: Drawn | string): number => {
@@ -201,7 +204,7 @@ test('terminal: the chip and the gap beside it are fully reserved, so a flagged 
   await $.tool.call({ tool: 'mcp__savvy-progress__progress', title: 'ship it', total: 4, done: 1 } as never)
   const rowAt = async (cols: number) => {
     const ui = await $.ui.mount({ plugin: 'savvy-progress', surface: 'terminal', component: 'AbovePrompt', props: { bodyColumns: cols, hasSurvey: false, maxRows: 5 } as never })
-    const [band] = await ui.findAll({})
+    const band = ((await ui.findAll({})) as unknown as Tree[])[0]!
     const row = cells(band.children[0] as unknown as Drawn)
     await ui.unmount()
     return row
@@ -219,8 +222,8 @@ test('a second session.start does not stack a second clock ticker', async ($, on
   mock.env(on, { HOME: '/home/k' })
   on('fs.stat', () => { throw new Error('ENOENT') })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('tool.register', () => ({ value: undefined }))
-  on('command.register', () => ({ value: undefined }))
+  on('tool.register', (_$, e) => ({ value: { tool: e.name } }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: 'w1' }))
   const start = () => $.session.start({ cwd: '/tmp', surface: 'desktop', isInteractive: true } as never)

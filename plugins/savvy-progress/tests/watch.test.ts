@@ -71,8 +71,8 @@ const start = ($: $T, on: OnT) => {
     throw new Error('ENOENT')
   })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('tool.register', () => ({ value: undefined }))
-  on('command.register', () => ({ value: undefined }))
+  on('tool.register', (_$, e) => ({ value: { tool: e.name } }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
   return $.session.start({ cwd: '/w', source: 'startup' } as never)
 }
 

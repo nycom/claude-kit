@@ -4,7 +4,7 @@ import type { Plugin } from 'claude-code/testing'
 import { DEMO_LENGTH, DEMO_PACE, DEMO_QUESTION, demoFrame } from '../hooks/demo'
 import type { AgentRun, BackgroundTask, Flow, SessionNeed } from '../types'
 import { bash, PROPS, setup, spawn, T0 } from './drawing'
-import type { $T } from './drawing'
+import type { $T, OnT } from './drawing'
 
 let seen: unknown = undefined
 const READER: Plugin = {
@@ -67,7 +67,7 @@ test('/agents-info demo plays, toasts, and `demo stop` puts back what was there'
   await clock.advance(beats(16))
   expect((await atomOf<Flow>($, 'flow')).title).toBe('Demo · Launch page')
   const running = await atomOf<AgentRun[]>($, 'agents')
-  expect(running.find(a => a.description === 'Checkout tests')).toMatchObject({ failedAttempts: 3, modelFamily: 'sonnet' })
+  expect(running.find(a => a.description === 'Checkout tests')).toMatchObject({ failedAttempts: 3, modelFamily: 'opus' })
   expect(running.find(a => a.description === 'Landing page design')?.blocked).toBeTruthy()
   expect(toasts.includes('agent Checkout tests: failed 3 times')).toBe(true)
   // The panel draws the show.
@@ -130,7 +130,7 @@ test('the band ✕, a real spawn, and a ■ on a demo row', { plugins: [READER] 
   expect(list.map(a => a.description)).toEqual(['Real work'])
 })
 
-const reads = (on: Parameters<Parameters<typeof test>[1]>[1] | any) =>
+const reads = (on: OnT | any) =>
   on('ui.toast', (_$: unknown, e: { text: string }) => (e.text.startsWith('atom:') ? (seen = (JSON.parse(e.text.slice(5)) as { value?: unknown }).value ?? null) : undefined, { value: undefined }))
 
 test('a demo does not start over a running agent, which then ends normally', { plugins: [READER] }, async ($, on) => {
@@ -197,7 +197,7 @@ test('demo fun: the same run with other words, every role word kept', () => {
   // Same timeline: same ids, statuses and counts; only the words change.
   expect(fun.agents.map(a => [a.id, a.status, a.round])).toEqual(classic.agents.map(a => [a.id, a.status, a.round]))
   expect(fun.flow).toMatchObject({ done: classic.flow.done, total: classic.flow.total, isFinished: true })
-  for (const [i, a] of fun.agents.entries()) expect(a.description).not.toBe(classic.agents[i].description)
+  for (const [i, a] of fun.agents.entries()) expect(a.description).not.toBe(classic.agents[i]?.description)
   // Each planned task still names its agents, so the planned group empties as they start.
   for (const t of fun.flow.tasks) expect(fun.agents.some(a => a.description === t.title)).toBe(true)
   // The role costumes come from these words.

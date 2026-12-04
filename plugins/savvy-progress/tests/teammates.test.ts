@@ -1,10 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
+import type { $T, OnT as On } from './drawing'
 
 // Upstream #57: a teammate in a terminal pane of its own runs no loop here. Its spawn answers its
 // address as both agentId and teammateId (as Claude Code 2.1.330 does in tmux), and no turn.step or
 // turn.complete ever reaches its row. Once its task is done the roster lists it as idle.
-type On = Parameters<Parameters<typeof test>[1]>[1]
-type $T = Parameters<Parameters<typeof test>[1]>[0]
 
 let roster: { id: string; teammateId?: string; status: string; description: string; type: string }[] = []
 let listCalls = 0

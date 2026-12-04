@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import { end, MARK, PROPS, setup as setupHost, spawn } from './drawing'
-import type { $T, Node, OnT } from './drawing'
+import type { $T, Drawing, Node, OnT } from './drawing'
 
 // The desktop rebuilds a surface's images on every redraw, so a looping image there starts over;
 // a Client under one key is kept and draws again only on new props. So every looping drawing on
@@ -24,12 +24,11 @@ const tokens = async ($: $T) => {
 const isAnimated = (src = ''): boolean => /class="spin"|class="c-\w+ run"|@keyframes (tw|gl)\{/.test(src)
 const keyOf = (n: Node) => n.props?.key ?? n.key ?? ''
 
-type Mounted = Awaited<ReturnType<$T['ui']['mount']>>
-const pane = ($: $T, surface = 'desktop') => $.ui.mount({ plugin: 'savvy-progress', surface, component: 'Pane', requestId: 'savvy-agents', props: PROPS } as never)
+const pane = ($: $T, surface: 'desktop' | 'terminal' = 'desktop') => $.ui.mount({ plugin: 'savvy-progress', surface, component: 'Pane', requestId: 'savvy-agents', props: PROPS })
 const band = ($: $T) => $.ui.mount({ plugin: 'savvy-progress', surface: 'desktop', component: 'AbovePrompt', props: PROPS })
 
 // The looping drawings of a surface: the Svgs that loop (there should be none) and the mark Clients.
-const loops = async (mount: () => Promise<Mounted>, before?: (ui: Mounted) => Promise<unknown>) => {
+const loops = async (mount: () => Promise<Drawing>, before?: (ui: Drawing) => Promise<unknown>) => {
   const ui = await mount()
   await before?.(ui)
   const nodes = (await ui.findAll({})) as unknown as Node[]
@@ -203,7 +202,7 @@ test('desktop compact pane: a narrow cut keeps the newest running crabs, so the 
     await spawn($, d, 'savvy-heavy')
     await clock.advance(1_000)
   }
-  const narrow = () => $.ui.mount({ plugin: 'savvy-progress', surface: 'desktop', component: 'Pane', requestId: 'savvy-agents', props: { bodyColumns: 40, hasSurvey: false, maxRows: 5 } } as never)
+  const narrow = () => $.ui.mount({ plugin: 'savvy-progress', surface: 'desktop', component: 'Pane', requestId: 'savvy-agents', props: { bodyColumns: 40, hasSurvey: false, maxRows: 5 } as never })
   const compact = await loops(narrow, ui => ui.post({ press: true }, { in: 'compact' }))
   const icons = compact.marks[0]?.props?.props?.source ?? ''
   // 40 columns fit four crabs: the newest four, three of them walking with a turning platter.

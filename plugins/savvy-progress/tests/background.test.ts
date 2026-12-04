@@ -273,8 +273,8 @@ test('the clock ticks every second while an agent runs, once a minute while a ba
   mock.env(on, { HOME: '/home/k' })
   on('fs.stat', () => { throw new Error('ENOENT') })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('tool.register', () => ({ value: undefined }) as never)
-  on('command.register', () => ({ value: undefined }) as never)
+  on('tool.register', (_$, e) => ({ value: { tool: e.name } }) as never)
+  on('command.register', (_$, e) => ({ value: { command: e.name } }) as never)
   on('turn.complete', () => ({ text: '' }))
   const minute = async () => {
     ticks.n = 0
@@ -573,8 +573,8 @@ test('a cron with nextAt keeps the minute clock; one without arms nothing', asyn
   mock.env(on, { HOME: '/home/k' })
   on('fs.stat', () => { throw new Error('ENOENT') })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
-  on('tool.register', () => ({ value: undefined }) as never)
-  on('command.register', () => ({ value: undefined }) as never)
+  on('tool.register', (_$, e) => ({ value: { tool: e.name } }) as never)
+  on('command.register', (_$, e) => ({ value: { command: e.name } }) as never)
   on('turn.complete', () => ({ text: '' }))
   await $.session.start({ cwd: '/tmp', surface: 'desktop', isInteractive: true } as never)
   await $.tool.call({ tool: 'CronCreate', cron: '*/5 * * * *', prompt: 'check the deploy' } as never)

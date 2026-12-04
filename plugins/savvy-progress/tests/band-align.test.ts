@@ -53,7 +53,7 @@ test('desktop band: dot, bar, pill, crab and the attention chip share one centre
   const [, , y, scale, body] = crab
   let top = Infinity
   let bottom = -Infinity
-  for (const r of body.matchAll(/M\d+ (\d+)h\d+v(\d+)/g)) {
+  for (const r of body!.matchAll(/M\d+ (\d+)h\d+v(\d+)/g)) {
     top = Math.min(top, Number(r[1]))
     bottom = Math.max(bottom, Number(r[1]) + Number(r[2]))
   }
@@ -97,7 +97,7 @@ test('desktop background rows: the platter and every other mark sit on the Stop 
     const [drawings, button] = row.children as Node[]
     const [data, markNode] = (drawings?.children ?? []) as Node[]
     const mark = img(markNode) as Node
-    expect(mark.props.height).toBe(data.props.height)
+    expect(mark.props.height).toBe(data!.props.height)
     const src = mark.props.source ?? ''
     const ring = /<circle cx="[\d.]+" cy="([\d.]+)" r="[\d.]+" fill="none" stroke="[^"]+" opacity=".3"/.exec(src)
     const done = /<path d="M[\d.]+ ([\d.]+)l3.5 3.5 6.5-7"/.exec(src)
