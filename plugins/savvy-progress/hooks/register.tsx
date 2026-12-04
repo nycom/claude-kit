@@ -33,7 +33,7 @@ const STEP_TOOL = 'mcp__savvy-progress__step'
 // skip it even with the tool listed; the same request in the brief is followed.
 const STEP_BRIEF = `
 
-Progress reporting: before any other work, call \`${STEP_TOOL}\` with \`total\` (your plan in 3-8 steps) and \`done: 0\`; call it again with \`done\` and a few-word \`note\` as each step finishes. It only draws a progress bar. When an attempt fails, call it with failed: true, reason (one sentence) and error (the exact error line).`
+Progress reporting: before any other work, call \`${STEP_TOOL}\` with \`total\` (your plan in 3-8 steps) and \`done: 0\`; call it again with \`done\` and a few-word \`note\` as each step finishes. When the task is done, make one last call right before your final report with \`done\` equal to \`total\`; if you stop blocked or partially done, leave \`done\` where it is. It only draws a progress bar. When an attempt fails, call it with failed: true, reason (one sentence) and error (the exact error line).`
 // stepBrief 'flow': the brief for any other type whose label names a planned task. Conditional, since a type
 // with a `tools:` list cannot call the step tool; and a result it was asked for (findings, a red gate) is not a failure.
 const STEP_BRIEF_ANY = `
@@ -2302,6 +2302,8 @@ export const register: Register = (on, options) => {
             blocked: undefined,
             // Held in Running with its pose until the user's next prompt; then it moves to Ended.
             heldDone: a.status === 'running' ? true : a.heldDone,
+            // A worker that answers often skips its closing step call; a failed or blocked last step stays short.
+            ...(e.reason === 'answer' && a.stepTotal && !a.failedAttempts && !a.blocked ? { stepDone: a.stepTotal } : {}),
             ...(fallback && e.usage
               ? {
                   model: e.usage.model || a.model,

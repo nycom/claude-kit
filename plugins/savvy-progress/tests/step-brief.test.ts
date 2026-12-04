@@ -8,7 +8,7 @@ const TOOL = 'mcp__savvy-progress__step'
 // Today's savvy-* brief, byte for byte; a drift fails here and in defaults.test.ts.
 const SAVVY = `
 
-Progress reporting: before any other work, call \`${TOOL}\` with \`total\` (your plan in 3-8 steps) and \`done: 0\`; call it again with \`done\` and a few-word \`note\` as each step finishes. It only draws a progress bar. When an attempt fails, call it with failed: true, reason (one sentence) and error (the exact error line).`
+Progress reporting: before any other work, call \`${TOOL}\` with \`total\` (your plan in 3-8 steps) and \`done: 0\`; call it again with \`done\` and a few-word \`note\` as each step finishes. When the task is done, make one last call right before your final report with \`done\` equal to \`total\`; if you stop blocked or partially done, leave \`done\` where it is. It only draws a progress bar. When an attempt fails, call it with failed: true, reason (one sentence) and error (the exact error line).`
 const ANY = `
 
 Progress reporting (optional): if \`${TOOL}\` is in your tool list, call it before other work with \`total\` (your plan in 3-8 steps) and \`done: 0\`, then again with \`done\` and a few-word \`note\` as each step finishes; it only draws a progress bar. If it is not in your tool list, ignore this paragraph and do not mention it. Use \`failed: true\` (with \`reason\` and \`error\`) only when your own attempt at the task failed and you could not complete it. A result you were asked to produce (review findings, a gate you were told to run that came back red, a failing test you were told to report) is not a failure: put it in your answer.`
@@ -95,4 +95,39 @@ test('a stepBrief value other than flow behaves as savvy through the hook', { op
   await plan($)
   await go($)
   expect(prompts).toEqual(['P'])
+})
+
+// A worker that answers without its closing step call reads complete; a failed or blocked last step, a
+// worker that never gave a total, or one that did not answer keeps its count where it was.
+test('an answer fills in the step count only when the last step was neither failed nor blocked', async ($, on) => {
+  mock.clock(on, { now: T0 })
+  on('ui.render', (h, e) => h.ui.resolve(e).Text({ children: [''] }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  on('turn.complete', () => ({ text: '' }))
+  let n = 0
+  on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: `w${++n}` }))
+  let list: { agentId?: string; stepDone?: number; stepTotal?: number }[] = []
+  on('state.set', (_$, e, next) => ((e as { key?: string }).key === 'agents' && (list = (e as { value?: typeof list }).value ?? []), next(e)))
+  const step = (agentId: string, o: Record<string, unknown>) => $.tool.call({ tool: TOOL, agentId, ...o } as never)
+  const end = (agentId: string, reason = 'answer') =>
+    $.turn.complete({ reason, answer: '', durationMs: 0, isAborted: false, turnId: agentId, agentId } as never)
+  for (const d of ['ok', 'failed', 'blocked', 'no total', 'aborted'])
+    await $.agent.spawn({ tool_use_id: d, prompt: 'P', description: d, subagentType: 'savvy-medium', provider: 'claude', parentModel: 'x', background: false, fork: false } as never)
+  await step('w1', { done: 5, total: 7 })
+  await step('w2', { done: 2, total: 7 })
+  await step('w2', { done: 2, failed: true, reason: 'gate red' })
+  await step('w3', { done: 3, total: 7, blocked: 'which db?' })
+  await step('w4', { done: 3 })
+  await step('w5', { done: 4, total: 7 })
+  for (const id of ['w1', 'w2', 'w3', 'w4']) await end(id)
+  await end('w5', 'aborted')
+  const by = (id: string) => list.find(a => a.agentId === id)
+  expect(by('w1')).toMatchObject({ stepDone: 7, stepTotal: 7 })
+  expect(by('w2')).toMatchObject({ stepDone: 2, stepTotal: 7 })
+  expect(by('w3')).toMatchObject({ stepDone: 3, stepTotal: 7 })
+  expect(by('w4')?.stepDone).toBe(3)
+  expect(by('w4')?.stepTotal ?? 0).toBe(0)
+  expect(by('w5')).toMatchObject({ stepDone: 4, stepTotal: 7 })
 })
