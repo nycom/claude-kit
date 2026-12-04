@@ -39,7 +39,7 @@ test('token total: two requests add input, output and cache writes; cache reads 
   await spawn($, 'schema')
   await work($, 'w1')
   await work($, 'w1')
-  const [a] = seen.list
+  const a = seen.list[0]!
   expect(a.tokens).toBe(100_000) // 2 × (40k + 2k + 8k); with cache reads it was 340k
   expect(a.contextTokens).toBe(170_000) // the last request's whole prompt and answer, cache reads included
   expect(Math.abs(a.costUsd - 2 * COST)).toBeLessThan(5e-7) // cache reads are still priced
@@ -54,7 +54,7 @@ test('token total: a turn whose steps went unseen takes the turn sum without cac
   setup(on)
   await spawn($, 'schema')
   await $.turn.complete({ reason: 'answer', answer: '', durationMs: 0, isAborted: false, turnId: 'w1', agentId: 'w1', usage: USAGE } as never)
-  const [a] = seen.list
+  const a = seen.list[0]!
   expect(a.steps).toBe(0)
   expect(a.tokens).toBe(50_000) // 40k + 2k + 8k; with cache reads it was 170k
   expect(Math.abs(a.costUsd - COST)).toBeLessThan(5e-7)
