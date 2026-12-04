@@ -167,3 +167,76 @@ test('demo on a host without promptCache still previews both warnings', async ($
   expect(host.pushed).toEqual(['demo: Prompt cache expires in 7 min', FIVE])
   expect(await bandText($)).toContain('05:00')
 })
+
+// The unit of expiresAt is unconfirmed on newer hosts: only a ms epoch within two hours of now is
+// taken, anything else counts as absent (then the ttl, then the 60-minute timer).
+test('an expiresAt in seconds falls back to the 60-minute timer', async ($, on) => {
+  const { host } = setup(on)
+  host.promptCache = { isWarm: true, expiresAt: Math.floor((T0 + 30 * MINUTE) / 1000) }
+  await start($)
+  await answer($)
+  expect(await bandText($)).toContain('60:00')
+})
+
+test('an expiresAt more than two hours out falls back to the ttl', async ($, on) => {
+  const { host } = setup(on)
+  host.promptCache = cached(T0 + 3 * 60 * MINUTE, '5m')
+  await start($)
+  await answer($)
+  expect(await bandText($)).toContain('05:00')
+})
+
+test('an expiresAt exactly two hours out is taken', async ($, on) => {
+  const { host } = setup(on)
+  host.promptCache = cached(T0 + 120 * MINUTE)
+  await start($)
+  await answer($)
+  expect(await bandText($)).toContain('120:00')
+})
+
+test('an implausible expiresAt on the idle re-read keeps the deadline it had', async ($, on) => {
+  const { clock, host } = setup(on)
+  host.promptCache = cached(T0 + 30 * MINUTE)
+  await start($)
+  await answer($)
+  host.promptCache = cached(Math.floor((T0 + 90 * MINUTE) / 1000))
+  await clock.advance(2 * MINUTE)
+  expect(await bandText($)).toContain('28:00')
+})
+
+// An idle session re-reads a host deadline once a minute, and never while a turn runs.
+test('an idle host deadline is re-read once a minute, and not while busy', async ($, on) => {
+  const { clock, host } = setup(on)
+  host.promptCache = cached(T0 + 50 * MINUTE)
+  await start($)
+  await answer($)
+  const reads = host.usageReads
+  await clock.advance(3 * MINUTE)
+  expect(host.usageReads - reads).toBe(3)
+
+  await turnStart($)
+  const busy = host.usageReads
+  await clock.advance(3 * MINUTE)
+  expect(host.usageReads).toBe(busy)
+})
+
+// A re-read that an answer overtakes must not put back the older expiry it read.
+test('an answer landing during the idle re-read keeps its own deadline', async ($, on) => {
+  const { clock, host } = setup(on)
+  host.promptCache = cached(T0 + 30 * MINUTE)
+  await start($)
+  await answer($)
+
+  host.promptCache = cached(T0 + 45 * MINUTE)
+  let release!: () => void
+  let taken!: () => void
+  const held = new Promise<void>(r => (taken = r))
+  host.gate = { wait: new Promise<void>(r => (release = r)), taken }
+  const idle = clock.advance(MINUTE)
+  await held
+  host.promptCache = cached(T0 + 80 * MINUTE)
+  await answer($)
+  release()
+  await idle
+  expect(await bandText($)).toContain('79:00')
+})

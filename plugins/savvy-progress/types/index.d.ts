@@ -4,6 +4,10 @@ export type PlannedTask = {
   title: string
   tier: string
   after: number[]
+  /** The model the task names for itself (`progress` tasks[].model); absent: its tier's model is shown. */
+  model?: string
+  /** The effort the task names for itself; absent: its tier's effort is shown. */
+  effort?: string
 }
 
 export type Flow = {

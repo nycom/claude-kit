@@ -52,7 +52,9 @@ test('autoOpen savvy: a plugin-mate keeps its prompt and opens nothing; a prefix
   expect(opens).toEqual(['savvy-agents'])
 })
 
-test('Agent tool call: only a savvy worker moves the running count', async ($, on) => {
+// Workers run in the background by default: the Agent call returns as one starts, so the count is read
+// from the agent list, and only a savvy worker, past one plugin prefix, counts.
+test('the running count follows savvy workers in the agent list, not the Agent call', async ($, on) => {
   const running: number[] = []
   on('state.set', (_$, e, next) => {
     const s = e as { key?: string; value?: { running?: number } | null }
@@ -60,14 +62,22 @@ test('Agent tool call: only a savvy worker moves the running count', async ($, o
     return next(e)
   })
   host(on)
+  on('turn.complete', () => ({ text: '' }))
   on('tool.call', { tool: 'Agent' }, () => ({ result: {} }) as never)
-  const call = (subagent_type: string) => $.tool.call({ tool: 'Agent', subagent_type, description: 'fix tests', prompt: 'P' } as never)
-  for (const t of ['savvy-flow:general-purpose', 'x:implementer', 'general-purpose']) await call(t)
+  for (const t of ['savvy-flow:general-purpose', 'x:implementer', 'general-purpose']) await go($, t)
   expect(running).not.toContain(1)
-  for (const t of ['x:savvy-medium', 'savvy-flow:savvy-medium', 'savvy-medium']) {
-    await call(t)
-    expect(running.slice(-2)).toEqual([1, 0])
+  for (const [i, t] of ['x:savvy-medium', 'savvy-flow:savvy-medium', 'savvy-medium'].entries()) {
+    await go($, t)
+    expect(running.at(-1)).toBe(i + 1)
   }
+  // The call returning (a background worker) leaves the count alone.
+  await $.tool.call({ tool: 'Agent', subagent_type: 'savvy-medium', description: 'fix tests', prompt: 'P' } as never)
+  expect(running.at(-1)).toBe(3)
+  // A worker's turn ending lowers it; a plain agent ending does not.
+  await $.turn.complete({ reason: 'answer', answer: '', durationMs: 0, isAborted: false, turnId: 'w1', agentId: 'w1' } as never)
+  expect(running.at(-1)).toBe(3)
+  await $.turn.complete({ reason: 'answer', answer: '', durationMs: 0, isAborted: false, turnId: 'w4', agentId: 'w4' } as never)
+  expect(running.at(-1)).toBe(2)
 })
 
 // Passes before and after: the shipped namespaced form and a plugin-prefixed non-savvy agent do not move.
@@ -77,4 +87,45 @@ test('default options: savvy-flow:savvy-careful is briefed and opens the panel; 
   await go($, 'x:implementer')
   expect(prompts).toEqual([`P${SAVVY}`, 'P'])
   expect(opens).toEqual(['savvy-agents'])
+})
+
+const flowSpy = (on: OnT) => {
+  const seen: { value: Record<string, unknown> | null } = { value: null }
+  on('state.set', (_$, e, next) => ((e as { key?: string }).key === 'flow' && (seen.value = (e as { value?: Record<string, unknown> | null }).value ?? null), next(e)))
+  return seen
+}
+const answer = ($: $T, agentId: string) => $.turn.complete({ reason: 'answer', answer: '', durationMs: 0, isAborted: false, turnId: agentId, agentId } as never)
+const spawnAs = ($: $T, description: string, subagentType = 'savvy-medium', extra: Record<string, unknown> = {}) =>
+  $.agent.spawn({ tool_use_id: description, prompt: 'P', description, subagentType, provider: 'claude', parentModel: 'x', background: true, fork: false, ...extra } as never)
+
+test('a resumed savvy worker leaves a finished flow finished', async ($, on) => {
+  host(on)
+  on('turn.complete', () => ({ text: '' }))
+  const seen = flowSpy(on)
+  await $.tool.call({ tool: 'mcp__savvy-progress__progress', title: 'T', total: 1, tasks: [{ title: 'x', tier: 'medium' }] } as never)
+  await spawnAs($, 'x implement')
+  await answer($, 'w1')
+  await $.tool.call({ tool: 'mcp__savvy-progress__progress', done: 1, finished: true } as never)
+  await spawnAs($, 'x implement', 'savvy-medium', { resume: { agentId: 'w1' } })
+  expect(seen.value).toMatchObject({ title: 'T', isFinished: true })
+})
+
+test('a flow the labels finish counts no running worker', async ($, on) => {
+  host(on)
+  on('turn.complete', () => ({ text: '' }))
+  const seen = flowSpy(on)
+  await $.tool.call({ tool: 'mcp__savvy-progress__progress', title: 'T', total: 1, tasks: [{ title: 'x', tier: 'medium' }] } as never)
+  await spawnAs($, 'x merge')
+  await answer($, 'w1')
+  await spawnAs($, 'x docs')
+  await answer($, 'w2')
+  expect(seen.value).toMatchObject({ isFinished: true, running: 0 })
+})
+
+test('a new flow keeps counting the savvy workers still running', async ($, on) => {
+  host(on)
+  const seen = flowSpy(on)
+  await spawnAs($, 'old task')
+  await $.tool.call({ tool: 'mcp__savvy-progress__progress', title: 'New', total: 1, tasks: [{ title: 'y', tier: 'medium' }] } as never)
+  expect(seen.value).toMatchObject({ title: 'New', running: 1 })
 })

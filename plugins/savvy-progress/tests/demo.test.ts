@@ -290,6 +290,7 @@ test('a watched plan edited during a demo is the flow after it', { options: { wa
 test('a savvy worker launched during a demo still moves the faint layer, and only once', { plugins: [READER] }, async ($, on) => {
   const clock = bare(on)
   on('agent.spawn', () => ({ model: 'claude-opus-5-5', agentId: 'w1' }))
+  on('turn.complete', () => ({ text: '' }))
   let release!: () => void
   const gate = new Promise<void>(r => (release = r))
   let entered!: () => void
@@ -307,6 +308,9 @@ test('a savvy worker launched during a demo still moves the faint layer, and onl
   expect(await atomOf<Flow>($, 'flow')).toMatchObject({ title: 'savvy-flow', running: 1, phase: 'delegate' })
   release()
   await call
+  // The call returning is not the worker ending: it still runs, in the background.
+  expect(await atomOf<Flow>($, 'flow')).toMatchObject({ running: 1 })
+  await $.turn.complete({ reason: 'answer', answer: '', durationMs: 0, isAborted: false, turnId: 'w1', agentId: 'w1' } as never)
   expect(await atomOf<Flow>($, 'flow')).toMatchObject({ running: 0 })
 })
 

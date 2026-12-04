@@ -33,7 +33,7 @@ const STEP_TOOL = 'mcp__savvy-progress__step'
 // skip it even with the tool listed; the same request in the brief is followed.
 const STEP_BRIEF = `
 
-Progress reporting: before any other work, call \`${STEP_TOOL}\` with \`total\` (your plan in 3-8 steps) and \`done: 0\`; call it again with \`done\` and a few-word \`note\` as each step finishes. It only draws a progress bar. When an attempt fails, call it with failed: true, reason (one sentence) and error (the exact error line).`
+Progress reporting: before any other work, call \`${STEP_TOOL}\` with \`total\` (your plan in 3-8 steps) and \`done: 0\`; call it again with \`done\` and a few-word \`note\` as each step finishes. When the task is done, make one last call right before your final report with \`done\` equal to \`total\`; if you stop blocked or partially done, leave \`done\` where it is. It only draws a progress bar. When an attempt fails, call it with failed: true, reason (one sentence) and error (the exact error line).`
 // stepBrief 'flow': the brief for any other type whose label names a planned task. Conditional, since a type
 // with a `tools:` list cannot call the step tool; and a result it was asked for (findings, a red gate) is not a failure.
 const STEP_BRIEF_ANY = `
@@ -47,6 +47,8 @@ const TIERS: readonly string[] = ['fable', 'heavy', 'careful', 'medium', 'light'
 const MAX_TASKS = 200
 const MAX_AFTER = 20
 const MAX_TITLE = 120
+// A task's own model or effort.
+const MAX_LABEL = 40
 const ACCENT = '#8f8cf4'
 const DONE = '#5fbf8f'
 const THEME_FILE = '.local/state/omarchy/current/theme/colors.toml'
@@ -60,7 +62,7 @@ type ProgressInput = {
   done?: number
   phase?: Phase
   finished?: boolean
-  tasks?: { title?: string; tier?: string; after?: number[] }[]
+  tasks?: { title?: string; tier?: string; after?: number[]; model?: string; effort?: string }[]
   blocked?: string
 }
 
@@ -328,6 +330,9 @@ const tierName = (v: string): string => {
   return TIERS.includes(t) ? t : ''
 }
 
+// A task's own model or effort, kept only when it names one.
+const own = (key: 'model' | 'effort', v: unknown) => (typeof v === 'string' && oneLine(v) ? { [key]: clip(oneLine(v), MAX_LABEL) } : {})
+
 const cleanTasks = (tasks: ProgressInput['tasks']): PlannedTask[] | undefined =>
   tasks
     ?.filter(t => oneLine(t.title))
@@ -336,6 +341,8 @@ const cleanTasks = (tasks: ProgressInput['tasks']): PlannedTask[] | undefined =>
       title: clip(oneLine(t.title), MAX_TITLE),
       tier: tierName(t.tier ?? ''),
       after: (t.after ?? []).filter(n => Number.isInteger(n) && n > 0).slice(0, MAX_AFTER),
+      ...own('model', t.model),
+      ...own('effort', t.effort),
     }))
 
 const merge = (prev: Flow | null, input: ProgressInput): Flow => {
@@ -768,6 +775,21 @@ const autoFlow = (f: Flow | null, list: AgentRun[], run: AgentRun | undefined): 
   const isFinished =
     done > 0 && done === f.total && isFinishing(run) && run.status === 'done' && !list.some(a => a.status === 'running' && (isFinishing(a) || titleOf(titles, a.description) !== undefined))
   return done === f.done && doneTitles.length === (f.doneTitles?.length ?? 0) && !isFinished ? f : { ...f, done, ...(doneTitles.length ? { doneTitles } : {}), ...(isFinished ? { isFinished, phase: 'close' as const } : {}) }
+}
+
+// Running savvy workers, read from the agent list. A worker runs in the background by default, so the
+// Agent call returns as it starts: a count kept around that call never saw one running.
+const withRunning = (f: Flow | null, list: AgentRun[]): Flow | null => {
+  if (!f) return f
+  const running = list.filter(a => a.status === 'running' && isSavvy(a.type)).length
+  return running === f.running ? f : { ...f, running }
+}
+
+// A savvy worker raises the band even before a plan is reported, and moves a planning flow on.
+const raised = (f: Flow | null, type: string): Flow | null => {
+  if (!isSavvy(type)) return f
+  const base = f && !f.isFinished ? { ...blank(), ...f } : blank()
+  return base.phase === 'plan' ? { ...base, phase: 'delegate' } : base
 }
 
 const plannedOf = (f: Flow | null, list: AgentRun[]): Planned[] => {
@@ -1346,11 +1368,17 @@ const agentAlt = (a: AgentRun): string => {
   return `${a.description}: ${modelName(a.model)}, ${status}${flag}`
 }
 
+// A planned task's "Model · effort": each part the task names wins over its tier's.
+const plannedModel = (p: PlannedTask, tier: string): string => {
+  const [model = '', effort = ''] = (TIER_MODEL[tier] ?? '').split(' · ')
+  return [p.model ? modelName(p.model) : model, p.effort ?? effort].filter(Boolean).join(' · ')
+}
+
 const plannedSvg = (W: number, p: Planned): string => {
   const tier = p.tier in TIER_COLOR ? p.tier : 'other'
   const color = colorOf(tier)
   const textW = W - TEXT_X - 22
-  const meta = [TIER_MODEL[tier] ?? '']
+  const meta = [plannedModel(p, tier)]
   if (p.after.length) meta.push(`${tr().after} ${p.after.join(', ')}`)
   return svg(
     W,
@@ -1549,13 +1577,14 @@ async function endGoneTeammates($: EngineInterface): Promise<void> {
   }
   if (!ended.size) return
   const at = await $.clock.now()
-  await update($, agents, list =>
+  const after = await update($, agents, list =>
     list.map((a): AgentRun => {
       const status = a.status === 'running' ? ended.get(a.id) : undefined
       // Held in Running with its pose until the user's next prompt, as a turn.complete would.
       return status ? { ...a, status, endedAt: at, blocked: undefined, heldDone: true } : a
     }),
   )
+  await updateRealFlow($, f => withRunning(f, after))
   await retick($)
 }
 
@@ -1805,9 +1834,11 @@ async function autoOpen($: EngineInterface, key: string): Promise<void> {
 let booted: Promise<void> | null = null
 let bootOptions: Record<string, unknown> = {}
 // A failed boot is forgotten, so the next hook tries again; a newer boot is left in place.
+// Logged here, once per failed attempt: every hook swallows the rethrow.
 const boot = ($: EngineInterface): Promise<void> => {
   const mine: Promise<void> = (booted ??= startUp($).catch((err: unknown) => {
     if (booted === mine) booted = null
+    $.ui.log(`savvy-progress: boot failed: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' })
     throw err
   }))
   return mine
@@ -1840,6 +1871,8 @@ async function startUp($: EngineInterface): Promise<void> {
               title: { type: 'string', description: 'A few words; reused verbatim as the Agent description.' },
               tier: { type: 'string', enum: [...TIERS] },
               after: { type: 'array', items: { type: 'integer' }, description: 'Numbers of the tasks this one waits for.' },
+              model: { type: 'string', description: "Optional: the model the task runs on (for example sonnet), shown in place of the tier's." },
+              effort: { type: 'string', description: "Optional: its effort (for example medium), shown in place of the tier's." },
             },
             required: ['title', 'tier'],
           },
@@ -1956,7 +1989,8 @@ export const register: Register = (on, options) => {
       // A new flow starts with a clean list; agents still running stay.
       await update($, agents, list => list.filter(a => a.status === 'running'))
     }
-    const next = await update($, flow, p => merge(p, input))
+    const list = await read($, agents)
+    const next = await update($, flow, p => withRunning(merge(p, input), list))
     if (next && input.tasks?.length) await autoOpen($, next.title)
     return { result: `ok: ${label(next ?? blank())}` }
   })
@@ -2024,22 +2058,6 @@ export const register: Register = (on, options) => {
         await update($, need, n => (n?.since === mine.since && n.text === mine.text ? null : n))
       }
     })
-
-  // Safety net: worker launches move the faint layer even if the orchestrator forgets to report.
-  on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
-    const type = String(e.subagent_type ?? '')
-    if (!isSavvy(type)) return next(e)
-
-    await updateRealFlow($, prev => {
-      const base = prev && !prev.isFinished ? { ...blank(), ...prev } : blank()
-      return { ...base, running: base.running + 1, phase: base.phase === 'plan' ? 'delegate' : base.phase }
-    })
-    try {
-      return await next(e)
-    } finally {
-      await updateRealFlow($, prev => (prev ? { ...prev, running: Math.max(0, prev.running - 1) } : prev))
-    }
-  })
 
   // Plan files, only when some are watched: an empty list registers nothing.
   if (watch.length) {
@@ -2205,7 +2223,7 @@ export const register: Register = (on, options) => {
       return [...list.filter(a => a.id !== run.id), run].slice(-200)
       })
     })
-    await update($, flow, f => autoFlow(f, spawned, spawned.find(a => a.id === (started.agentId ?? e.tool_use_id))))
+    await update($, flow, f => withRunning(autoFlow(e.resume ? f : raised(f, e.subagentType), spawned, spawned.find(a => a.id === (started.agentId ?? e.tool_use_id))), spawned))
     await update($, now, () => at)
     await retick($)
     // The default 'any' opens the pane for every subagent; 'savvy' keeps it for savvy workers only.
@@ -2284,6 +2302,8 @@ export const register: Register = (on, options) => {
             blocked: undefined,
             // Held in Running with its pose until the user's next prompt; then it moves to Ended.
             heldDone: a.status === 'running' ? true : a.heldDone,
+            // A worker that answers often skips its closing step call; a failed or blocked last step stays short.
+            ...(e.reason === 'answer' && a.stepTotal && !a.failedAttempts && !a.blocked ? { stepDone: a.stepTotal } : {}),
             ...(fallback && e.usage
               ? {
                   model: e.usage.model || a.model,
@@ -2298,7 +2318,7 @@ export const register: Register = (on, options) => {
           return fallback ? withModel(ended, ended.model, a) : ended
         }),
       )
-      if (wasRunning) await updateRealFlow($, f => autoFlow(f, after, after.find(a => a.agentId === agentId)))
+      if (wasRunning) await updateRealFlow($, f => withRunning(autoFlow(f, after, after.find(a => a.agentId === agentId)), after))
       await update($, now, () => at)
       await retick($)
     }
@@ -2609,7 +2629,7 @@ export const register: Register = (on, options) => {
                   </Text>
                   <Text dimColor wrap="truncate-end">
                     {'  '}
-                    {tier} · {TIER_MODEL[tier] ?? ''}
+                    {tier} · {plannedModel(pl, tier)}
                     {pl.after.length ? ` · ${s.after} ${pl.after.join(', ')}` : ''}
                   </Text>
                 </Box>

@@ -71,6 +71,18 @@ or for every session (including the desktop app) through `env` in `~/.claude/set
 
 Mods are built on function hooks (`hooks/register.tsx`), an early-access Claude Code API: CI checks them on Claude Code 2.1.330 and 2.1.336, and the API may change between releases. If a mod installed from the marketplace does not show up, load it by hand as above.
 
+### Where the mods draw
+
+| | Terminal | Desktop app | VS Code | Mobile | Cloud session |
+| --- | --- | --- | --- | --- | --- |
+| savvy-progress band | text row | drawn bar | drawn bar | drawn bar | not drawn |
+| savvy-progress agents panel | text rows | cards | text rows | untested | not drawn |
+| session-band band | text row | drawn band | untested | untested | not drawn |
+
+The tools and commands (`progress`, `step`, `/agents-info`, `/session_data`) work wherever the session runs. session-band's cache warning uses its own macOS notifier when it is built (see [session-band](plugins/session-band#the-notifier-macos)), and Claude Code's notification otherwise.
+
+In a cloud session the mods load and their tools and commands answer, but Claude Code does not ask them to draw, so neither band nor panel shows ([#28](https://github.com/nycom/claude-kit/issues/28), seen on 2.1.302). That is a Claude Code limit, not something a mod can work around. "Untested" means nobody has checked it yet; reports are welcome.
+
 ## Try it
 
 With savvy-progress loaded, type this in any session to watch the band and the agents panel play a scripted run: every tier and costume, failures, questions, background tasks and a finish. It takes about two and a half minutes and makes no model calls:
