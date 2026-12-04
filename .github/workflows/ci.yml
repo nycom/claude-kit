@@ -38,7 +38,32 @@ jobs:
           done
       # CONTRACT.md's settings against plugin.json; the stage words in code against plugin.json.
       - name: The written contract matches the manifests
-        run: bash .github/scripts/contract.sh
+        run: |
+          bash .github/scripts/contract.sh
+          # The check must be able to fail: a copy with one default changed has to be refused.
+          bad="$RUNNER_TEMP/contract"
+          mkdir -p "$bad/plugins/savvy-progress"
+          cp CONTRACT.md "$bad/"
+          cp -R plugins/savvy-progress/.claude-plugin plugins/savvy-progress/hooks "$bad/plugins/savvy-progress/"
+          sed -i 's/"default": "savvy"/"default": "flow"/' "$bad/plugins/savvy-progress/.claude-plugin/plugin.json"
+          if bash .github/scripts/contract.sh "$bad" | grep -q '::error::savvy-progress userConfig differs'; then :; else
+            echo "::error::contract.sh passed a plugin.json whose default differs from CONTRACT.md"
+            exit 1
+          fi
+      # Each agents/savvy-<tier>.md frontmatter against the panel's TIER_MODEL table.
+      - name: Tier agents match the tier table
+        run: |
+          bash .github/scripts/tiers.sh
+          # The check must be able to fail: a copy with one effort changed has to be refused.
+          bad="$RUNNER_TEMP/tiers"
+          mkdir -p "$bad/plugins/savvy-progress/hooks"
+          cp -R plugins/savvy-flow "$bad/plugins/"
+          cp plugins/savvy-progress/hooks/register.tsx "$bad/plugins/savvy-progress/hooks/"
+          sed -i 's/^effort: medium$/effort: low/' "$bad/plugins/savvy-flow/agents/savvy-medium.md"
+          if bash .github/scripts/tiers.sh "$bad" | grep -q "savvy-medium.md says 'opus low'"; then :; else
+            echo "::error::tiers.sh passed an agent whose effort differs from TIER_MODEL"
+            exit 1
+          fi
       - name: Each mod still registers its tools and commands
         if: matrix.names
         run: |
