@@ -14,6 +14,48 @@ const CACHE_WARN_S = 20 * 60
 const CACHE_ALERT_S = 10 * 60
 // Minutes left at which the cache expiry is announced, once each per answer.
 const CACHE_NOTIFY_MINUTES = [10, 5] as const
+// How often an idle session re-reads the host's cache expiry.
+const CACHE_RESYNC_MS = 60 * 1000
+
+// What $.session.usage() says about the prompt cache on hosts that report it
+// (Claude Code 2.1.333 and later). Read through this local type: the types of
+// older hosts have no such field.
+type HostCache = { expiresAt?: unknown; ttl?: unknown }
+
+const hostCache = (usage: unknown): HostCache | null => {
+  if (typeof usage !== 'object' || usage === null) return null
+  const found = (usage as { promptCache?: unknown }).promptCache
+  return typeof found === 'object' && found !== null ? (found as HostCache) : null
+}
+
+const hostExpiry = (usage: unknown): number | null => {
+  const at = hostCache(usage)?.expiresAt
+  return typeof at === 'number' && Number.isFinite(at) ? at : null
+}
+
+// The deadline after an answer: the host's expiry; without one, its ttl from the
+// answer; null when the host reports no prompt cache (then the 60-minute timer).
+const hostDeadline = (usage: unknown, answeredAt: number): { expiresAt: number; source: 'host' | 'ttl' } | null => {
+  const at = hostExpiry(usage)
+  if (at !== null) return { expiresAt: at, source: 'host' }
+  const ttl = hostCache(usage)?.ttl
+  const ms = ttl === '5m' ? 5 * 60 * 1000 : ttl === '1h' ? CACHE_TTL_MS : null
+  return ms === null ? null : { expiresAt: answeredAt + ms, source: 'ttl' }
+}
+
+const secondsUntil = (at: number, now: number) => Math.max(0, Math.floor((at - now) / 1000))
+
+// The smallest CACHE_NOTIFY_MINUTES mark reached, or null. A mark counts only if the
+// deadline was further away than it at the last answer, so a 5-minute cache reaches none.
+const dueMinutes = (c: Cache, left: number): number | null => {
+  const due = CACHE_NOTIFY_MINUTES.filter(
+    m => left > 0 && left <= m * 60 && (c.armedSeconds === undefined || c.armedSeconds > m * 60),
+  )
+  return due.length === 0 ? null : Math.min(...due)
+}
+
+// A mark is announced once per answer: not again, nor a larger one after a smaller.
+const isAnnounced = (minutes: number, last: number) => last !== 0 && last <= minutes
 
 const SPEED = '#8b8cf8'
 const MONEY = '#4caf6e'
@@ -111,7 +153,8 @@ const tierFor = (columns: number) => {
 let lastColumns: number | null = null
 
 const refresh = async ($: EngineInterface) => {
-  const { cost, context } = await $.session.usage()
+  const usage = await $.session.usage()
+  const { cost, context } = usage
   const total = cost?.usd ?? 0
   await update($, stats, s => ({
     ...s,
@@ -119,6 +162,22 @@ const refresh = async ($: EngineInterface) => {
     turnCost: total - s.costAtStart,
     context: context.percent ?? s.context,
   }))
+  return usage
+}
+
+// Each request moves the host's expiry, so an idle session re-reads it. Only a
+// deadline the host gave is re-read: the 60-minute timer and a demo deadline stay.
+const resync = async ($: EngineInterface) => {
+  const before = await read($, cache)
+  if (before.source === undefined || before.expiresAt === null) return
+  const at = hostExpiry(await $.session.usage().catch(() => null))
+  if (at === null || at === before.expiresAt) return
+  const now = await $.clock.now()
+  await update($, cache, c =>
+    c.source === undefined || c.expiresAt !== before.expiresAt
+      ? c
+      : { ...c, expiresAt: at, secondsLeft: secondsUntil(at, now), source: 'host' as const },
+  )
 }
 
 // Built by notifier/build.sh (macOS): posts the warning under Claude's icon.
@@ -215,20 +274,36 @@ export const register: Register = on => {
       const { expiresAt } = await read($, cache)
       if (expiresAt === null) return
 
-      const left = Math.max(0, Math.floor((expiresAt - (await $.clock.now())) / 1000))
-      if (left !== (await read($, cache)).secondsLeft) {
-        await update($, cache, c => ({ expiresAt: c.expiresAt ?? expiresAt, secondsLeft: left }))
+      let left = secondsUntil(expiresAt, await $.clock.now())
+      const current = await read($, cache)
+      if (left !== current.secondsLeft) {
+        const seen = left
+        await update($, cache, c => ({ ...c, expiresAt: c.expiresAt ?? expiresAt, secondsLeft: seen }))
       }
 
-      const due = CACHE_NOTIFY_MINUTES.filter(m => left > 0 && left <= m * 60)
-      if (due.length === 0 || (await read($, isBusy))) return
+      let minutes = dueMinutes(current, left)
+      if (minutes === null || (await read($, isBusy))) return
+      if (isAnnounced(minutes, await read($, warned))) return
 
-      const minutes = Math.min(...due)
-      const last = await read($, warned)
-      if (last !== 0 && last <= minutes) return
+      // A host deadline may have moved since the last re-read: ask before announcing.
+      if (current.source !== undefined) {
+        await resync($)
+        const fresh = await read($, cache)
+        if (fresh.expiresAt === null) return
+        left = secondsUntil(fresh.expiresAt, await $.clock.now())
+        minutes = dueMinutes(fresh, left)
+        if (minutes === null || (await read($, isBusy))) return
+        if (isAnnounced(minutes, await read($, warned))) return
+      }
 
-      await update($, warned, () => minutes)
+      const announce = minutes
+      await update($, warned, () => announce)
       await notifyCacheExpiry($, Math.ceil(left / 60))
+    })
+
+    $.clock.every(CACHE_RESYNC_MS, async () => {
+      if (await read($, isBusy)) return
+      await resync($)
     })
 
     return result
@@ -299,11 +374,16 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     const result = await next(e)
-    await refresh($)
+    const usage = await refresh($)
 
     if (e.agentId === undefined) {
       const now = await $.clock.now()
-      await update($, cache, () => ({ expiresAt: now + CACHE_TTL_MS, secondsLeft: CACHE_TTL_MS / 1000 }))
+      const host = hostDeadline(usage, now)
+      await update($, cache, () => {
+        if (host === null) return { expiresAt: now + CACHE_TTL_MS, secondsLeft: CACHE_TTL_MS / 1000 }
+        const left = secondsUntil(host.expiresAt, now)
+        return { expiresAt: host.expiresAt, secondsLeft: left, source: host.source, armedSeconds: left }
+      })
       await update($, isBusy, () => false)
       await update($, warned, () => 0)
     }
