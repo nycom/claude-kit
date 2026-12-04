@@ -4,7 +4,7 @@ import type { Plugin } from 'claude-code/testing'
 import { end, setup, spawn, T0 } from './drawing'
 import type { $T, OnT } from './drawing'
 
-// The surface other plugins and the private fanout fork build on, written down in CONTRACT.md at the
+// The surface other plugins and forks build on, written down in CONTRACT.md at the
 // repo root. Each test here pins one part of it. Additive only: a new name or optional field may be
 // added (add it to CONTRACT.md too); renaming or removing one breaks readers and must fail here.
 

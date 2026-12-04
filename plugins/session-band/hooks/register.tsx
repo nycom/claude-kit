@@ -338,6 +338,7 @@ async function startUp($: EngineInterface): Promise<void> {
 }
 
 export const register: Register = on => {
+  // A reload that reuses this module instance boots again from here; no test covers it (the kit loads a fresh module per test).
   booted = null
   on('session.start', async ($, e, next) => {
     const result = await next(e)
