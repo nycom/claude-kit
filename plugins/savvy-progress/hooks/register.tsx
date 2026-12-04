@@ -118,8 +118,7 @@ const failedLine = (what: string, error: HookFailure): RenderElement => ({
 })
 
 // The Pane's catch never answers next(e): beneath the Pane is only the engine's blank "has not
-// drawn in this pane". A re-entry (the Pane raised again beneath this hook's own frame) is no
-// fault to the engine, but the handler's `$` calls reject then, so it too draws the line.
+// drawn in this pane". It draws the failure line from the error alone, with no `$` call.
 export const paneFailed = (_$: unknown, _e: unknown, next: { error: HookFailure }): RenderElement => failedLine('pane', next.error)
 
 // A dark skin's theme (while skins names one) wins over colors.toml. A light skin leaves the file's

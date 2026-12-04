@@ -13,7 +13,7 @@ The warning is posted by a small helper app, built once on your Mac (needs Xcode
 plugins/session-band/notifier/build.sh
 ```
 
-It builds `~/Library/Application Support/session-band/Session Band.app`, outside the plugin folder, so it survives plugin upgrades (a marketplace install keeps each version in a folder of its own); run it from a clone or from the installed plugin's folder. On its first notification macOS asks whether to allow notifications from "Session Band". The mod looks there first, then for an app built by an earlier version at `notifier/Session Band.app` in the plugin folder. Without the helper (or on another OS) the mod falls back to Claude Code's own notification, which also reaches your phone over Remote Control but has no title or click-through; when you are already at the session that one is skipped and a toast says it instead.
+It builds `~/Library/Application Support/session-band/Session Band.app`, outside the plugin folder, so it survives plugin upgrades (a marketplace install keeps each version in a folder of its own); run it from a clone, or for a marketplace install from the installed plugin's folder, `~/.claude/plugins/cache/claude-kit/session-band/<version>/notifier/build.sh` (`<version>` is the installed version or a commit id). On its first notification macOS asks whether to allow notifications from "Session Band". The mod looks there first, then for an app built by an earlier version at `notifier/Session Band.app` in the plugin folder. Without the helper (or on another OS) the mod falls back to Claude Code's own notification, which also reaches your phone over Remote Control but has no title or click-through; when you are already at the session that one is skipped and a toast says it instead.
 
 ## Commands
 
