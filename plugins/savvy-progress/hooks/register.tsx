@@ -2245,11 +2245,12 @@ export const register: Register = (on, options) => {
                 (usage.cache_creation_input_tokens || 0) +
                 (usage.output_tokens || 0),
               contextMax: windowFor(model, cap, mainModel),
+              // Cache reads are the same context read again on every request: adding them would
+              // count the context once per step, so they stay out of the total.
               tokens:
                 a.tokens +
                 (usage.input_tokens || 0) +
                 (usage.output_tokens || 0) +
-                (usage.cache_read_input_tokens || 0) +
                 (usage.cache_creation_input_tokens || 0),
               costUsd: a.costUsd + costOf(model, usage, true),
               steps: a.steps + 1,
@@ -2286,7 +2287,6 @@ export const register: Register = (on, options) => {
                   tokens:
                     e.usage.input_tokens +
                     e.usage.output_tokens +
-                    e.usage.cache_read_input_tokens +
                     e.usage.cache_creation_input_tokens,
                   costUsd: costOf(e.usage.model || a.model, e.usage, false),
                 }
