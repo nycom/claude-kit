@@ -12,12 +12,13 @@ const PROPS = { bodyColumns: 120, hasSurvey: false, isCollapsed: false, isWorkin
 // A host with a frozen clock and a session cost the test sets. Of the files asked
 // about, only those in `files` exist; the notifier app runs and exits 0,
 // PushNotification records what it was asked to send, and the usage reports the
-// prompt cache in `promptCache`, none unless the test sets it.
+// prompt cache in `promptCache`, none unless the test sets it. Registered commands are kept in
+// `commands`; `isRegistryDown` makes registering throw.
 export const setup = (on: OnT, files: (path: string) => boolean = () => false) => {
   const clock = mock.clock(on, { now: T0 })
   mock.env(on, { HOME })
   // `gate`, when set, holds the next usage read (with the promptCache of its start): `taken` runs as it is held, until `wait` settles.
-  const host = { usd: 0, pushed: [] as string[], ran: [] as string[][], promptCache: undefined as unknown, usageReads: 0, gate: undefined as { wait: Promise<void>; taken: () => void } | undefined }
+  const host = { commands: [] as string[], isRegistryDown: false, usd: 0, pushed: [] as string[], ran: [] as string[][], promptCache: undefined as unknown, usageReads: 0, gate: undefined as { wait: Promise<void>; taken: () => void } | undefined }
   on('session.usage', async () => {
     host.usageReads += 1
     const promptCache = host.promptCache
@@ -41,7 +42,11 @@ export const setup = (on: OnT, files: (path: string) => boolean = () => false) =
     host.pushed.push((e as { message: string }).message)
     return { result: { pushSent: true, localSent: false } } as never
   })
-  on('command.register', () => ({ value: undefined }) as never)
+  on('command.register', (_$, e) => {
+    if (host.isRegistryDown) throw new Error('registry down')
+    host.commands.push((e as { name: string }).name)
+    return { value: undefined } as never
+  })
   on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('turn.start', (_$, e) => ({ turnId: (e as { turnId: string }).turnId }) as never)
   on('turn.complete', () => ({ text: '' }) as never)

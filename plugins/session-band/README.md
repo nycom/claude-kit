@@ -4,6 +4,7 @@ A Claude Code mod: one band above the prompt with the session at a glance.
 
 - **Band**: turn number, output speed of the last response (tok/s), cost of the last turn and of the session, a countdown to the prompt cache's expiry (the expiry Claude Code reports, where it reports one, so a 5-minute cache counts down from 5 minutes; otherwise 1 hour from the last answer; a reported expiry that is not a millisecond time within two hours of now is ignored), and context fill. The band gets an amber frame 20 minutes before the cache expires and a red one at 10. The row drops details as the window narrows instead of wrapping; `×` hides it for the rest of the session.
 - **Cache warning**: at 10 and 5 minutes left, a system notification with Claude's icon, titled `<project> — <session title>`, saying how many minutes the cache has left. In the desktop app, clicking it opens the session. A mark the cache was already at or past when the answer arrived is skipped, so a 5-minute cache sends none. Nothing fires while a turn runs.
+- **Reload**: after `/reload-plugins` inside a running session the band, the countdown and `/session_data` come back with the next prompt (or the next `/session_data`). Until then the countdown holds where it was.
 
 ## The notifier (macOS)
 
