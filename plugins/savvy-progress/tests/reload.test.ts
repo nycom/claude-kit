@@ -96,3 +96,32 @@ test('after a reload, /agents-info answers in the language of the new load', { o
   on('ui.panes', () => ({ value: [] }))
   expect(await $.command.run({ command: 'agents-info', args: 'open' } as never)).toEqual({ text: 'Панель агентов открыта.' } as never)
 })
+
+test('a failed boot is logged to the debug log, and the next hook tries again', async ($, on) => {
+  mock.clock(on)
+  mock.env(on, { HOME: '/home/k' })
+  const reg: { name: string }[] = []
+  const logs: { text: string; to?: string }[] = []
+  let isDown = true
+  on('fs.stat', () => {
+    throw new Error('ENOENT')
+  })
+  on('ui.render', (h, e) => h.ui.resolve(e).Text({ children: [''] }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.log', (_$, e) => (logs.push(e as never), { value: undefined }))
+  on('tool.register', (_$, e) => {
+    if (isDown) throw new Error('registry down')
+    return reg.push(e as never), { value: { tool: e.name } }
+  })
+  on('command.register', (_$, e) => (reg.push(e as never), { value: { command: e.name } }))
+  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  await submit($)
+  const failed = logs.filter(l => String(l.text).includes('boot failed'))
+  expect(failed).toHaveLength(1)
+  expect(failed[0]).toMatchObject({ to: 'debug' })
+  isDown = false
+  await submit($)
+  expect(names(reg)).toEqual(['progress', 'step', 'agents-info'])
+  expect(logs.filter(l => String(l.text).includes('boot failed'))).toHaveLength(1)
+})

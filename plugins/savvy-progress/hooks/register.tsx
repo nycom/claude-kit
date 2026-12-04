@@ -1818,9 +1818,11 @@ async function autoOpen($: EngineInterface, key: string): Promise<void> {
 let booted: Promise<void> | null = null
 let bootOptions: Record<string, unknown> = {}
 // A failed boot is forgotten, so the next hook tries again; a newer boot is left in place.
+// Logged here, once per failed attempt: every hook swallows the rethrow.
 const boot = ($: EngineInterface): Promise<void> => {
   const mine: Promise<void> = (booted ??= startUp($).catch((err: unknown) => {
     if (booted === mine) booted = null
+    $.ui.log(`savvy-progress: boot failed: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' })
     throw err
   }))
   return mine
