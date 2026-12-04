@@ -21,8 +21,11 @@ esac
 EOF
 chmod +x "$tmp/bin/gh"; export PATH="$tmp/bin:$PATH"
 
-git init -q --bare "$tmp/origin.git"
-git clone -q "$tmp/origin.git" "$tmp/w" 2>/dev/null; cd "$tmp/w"
+# The branch is pinned: with config nulled, git's built-in default may be master.
+git init -q --bare -b main "$tmp/origin.git"
+git clone -q "$tmp/origin.git" "$tmp/w" 2>/dev/null
+cd "$tmp/w"
+git symbolic-ref HEAD refs/heads/main
 manifest() { mkdir -p "plugins/$1/.claude-plugin"; printf '{"name":"%s","version":"%s"}\n' "$1" "$2" > "plugins/$1/.claude-plugin/plugin.json"; }
 remote() { git ls-remote origin "refs/tags/$1" | cut -f1; }
 fail() { echo "FAIL: $*"; exit 1; }
@@ -31,10 +34,13 @@ release() { bash "$script" release > "$tmp/out" 2>&1 || { cat "$tmp/out"; fail "
 # Released before this change: a-v1.0.0 with its release, and no a--v1.0.0.
 manifest a 1.0.0; manifest b 2.0.0; git add -A; git commit -qm one
 old=$(git rev-parse HEAD)
-git tag a-v1.0.0 && git push -q origin main refs/tags/a-v1.0.0 && echo a-v1.0.0 > "$tmp/releases"
+git tag a-v1.0.0
+git push -q origin main refs/tags/a-v1.0.0
+echo a-v1.0.0 > "$tmp/releases"
 # A stray b--v2.0.0 somewhere else: it must stay where it is.
 echo x > stray; git add stray; git commit -qm stray; stray=$(git rev-parse HEAD)
-git tag b--v2.0.0 && git push -q origin refs/tags/b--v2.0.0
+git tag b--v2.0.0
+git push -q origin refs/tags/b--v2.0.0
 git rm -q stray; echo docs > plugins/a/README.md; git add -A; git commit -qm docs; git push -q origin main
 
 release
