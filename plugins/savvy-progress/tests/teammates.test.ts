@@ -74,3 +74,18 @@ test('a stop with no teammate rows never asks for the roster', async ($, on) => 
   await stop($)
   expect(listCalls).toBe(0)
 })
+
+test('a savvy teammate ended by the roster leaves the running count', async ($, on) => {
+  setup(on)
+  let running = -1
+  on('state.set', (_$, e, next) => {
+    const s = e as { key?: string; value?: { running?: number } | null }
+    if (s.key === 'flow' && s.value) running = s.value.running ?? 0
+    return next(e)
+  })
+  await $.agent.spawn({ tool_use_id: 'tu-s', prompt: '', description: 'scout the repo', subagentType: 'savvy-medium', provider: 'claude', parentModel: 'x', background: true, fork: false, name: 'scout', isTeammate: true } as never)
+  expect(running).toBe(1)
+  roster = []
+  await stop($)
+  expect(running).toBe(0)
+})

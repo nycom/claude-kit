@@ -777,6 +777,21 @@ const autoFlow = (f: Flow | null, list: AgentRun[], run: AgentRun | undefined): 
   return done === f.done && doneTitles.length === (f.doneTitles?.length ?? 0) && !isFinished ? f : { ...f, done, ...(doneTitles.length ? { doneTitles } : {}), ...(isFinished ? { isFinished, phase: 'close' as const } : {}) }
 }
 
+// Running savvy workers, read from the agent list. A worker runs in the background by default, so the
+// Agent call returns as it starts: a count kept around that call never saw one running.
+const withRunning = (f: Flow | null, list: AgentRun[]): Flow | null => {
+  if (!f) return f
+  const running = list.filter(a => a.status === 'running' && isSavvy(a.type)).length
+  return running === f.running ? f : { ...f, running }
+}
+
+// A savvy worker raises the band even before a plan is reported, and moves a planning flow on.
+const raised = (f: Flow | null, type: string): Flow | null => {
+  if (!isSavvy(type)) return f
+  const base = f && !f.isFinished ? { ...blank(), ...f } : blank()
+  return base.phase === 'plan' ? { ...base, phase: 'delegate' } : base
+}
+
 const plannedOf = (f: Flow | null, list: AgentRun[]): Planned[] => {
   if (!f || f.isFinished) return []
   const tasks = f.tasks ?? []
@@ -1562,13 +1577,14 @@ async function endGoneTeammates($: EngineInterface): Promise<void> {
   }
   if (!ended.size) return
   const at = await $.clock.now()
-  await update($, agents, list =>
+  const after = await update($, agents, list =>
     list.map((a): AgentRun => {
       const status = a.status === 'running' ? ended.get(a.id) : undefined
       // Held in Running with its pose until the user's next prompt, as a turn.complete would.
       return status ? { ...a, status, endedAt: at, blocked: undefined, heldDone: true } : a
     }),
   )
+  await updateRealFlow($, f => withRunning(f, after))
   await retick($)
 }
 
@@ -1973,7 +1989,8 @@ export const register: Register = (on, options) => {
       // A new flow starts with a clean list; agents still running stay.
       await update($, agents, list => list.filter(a => a.status === 'running'))
     }
-    const next = await update($, flow, p => merge(p, input))
+    const list = await read($, agents)
+    const next = await update($, flow, p => withRunning(merge(p, input), list))
     if (next && input.tasks?.length) await autoOpen($, next.title)
     return { result: `ok: ${label(next ?? blank())}` }
   })
@@ -2041,22 +2058,6 @@ export const register: Register = (on, options) => {
         await update($, need, n => (n?.since === mine.since && n.text === mine.text ? null : n))
       }
     })
-
-  // Safety net: worker launches move the faint layer even if the orchestrator forgets to report.
-  on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
-    const type = String(e.subagent_type ?? '')
-    if (!isSavvy(type)) return next(e)
-
-    await updateRealFlow($, prev => {
-      const base = prev && !prev.isFinished ? { ...blank(), ...prev } : blank()
-      return { ...base, running: base.running + 1, phase: base.phase === 'plan' ? 'delegate' : base.phase }
-    })
-    try {
-      return await next(e)
-    } finally {
-      await updateRealFlow($, prev => (prev ? { ...prev, running: Math.max(0, prev.running - 1) } : prev))
-    }
-  })
 
   // Plan files, only when some are watched: an empty list registers nothing.
   if (watch.length) {
@@ -2222,7 +2223,7 @@ export const register: Register = (on, options) => {
       return [...list.filter(a => a.id !== run.id), run].slice(-200)
       })
     })
-    await update($, flow, f => autoFlow(f, spawned, spawned.find(a => a.id === (started.agentId ?? e.tool_use_id))))
+    await update($, flow, f => withRunning(autoFlow(e.resume ? f : raised(f, e.subagentType), spawned, spawned.find(a => a.id === (started.agentId ?? e.tool_use_id))), spawned))
     await update($, now, () => at)
     await retick($)
     // The default 'any' opens the pane for every subagent; 'savvy' keeps it for savvy workers only.
@@ -2315,7 +2316,7 @@ export const register: Register = (on, options) => {
           return fallback ? withModel(ended, ended.model, a) : ended
         }),
       )
-      if (wasRunning) await updateRealFlow($, f => autoFlow(f, after, after.find(a => a.agentId === agentId)))
+      if (wasRunning) await updateRealFlow($, f => withRunning(autoFlow(f, after, after.find(a => a.agentId === agentId)), after))
       await update($, now, () => at)
       await retick($)
     }
