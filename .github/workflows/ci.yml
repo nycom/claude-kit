@@ -7,14 +7,24 @@ permissions:
   contents: read
 jobs:
   checks:
+    name: checks (Claude Code ${{ matrix.claude }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The version in daily use.
+          - claude: '2.1.330'
+          # The newest tested. Its JSON report lists the names a mod registers (2.1.333 and later).
+          - claude: '2.1.336'
+            names: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Pinned: the mod API changes between releases. Bump it on purpose.
-      - run: npm install -g @anthropic-ai/claude-code@2.1.330
+      # Pinned: the mod API changes between releases. Bump a version on purpose.
+      - run: npm install -g @anthropic-ai/claude-code@${{ matrix.claude }}
       # validate reports type errors as warnings and still exits 0: fail on them here.
       - name: Validate the catalog and every plugin
         run: |
@@ -26,6 +36,19 @@ jobs:
               exit 1
             fi
           done
+      - name: Each mod still registers its tools and commands
+        if: matrix.names
+        run: |
+          for p in plugins/*/; do
+            name=$(jq -r .name "$p.claude-plugin/plugin.json")
+            claude plugin validate --json "$p" > "$RUNNER_TEMP/$name.json" || { cat "$RUNNER_TEMP/$name.json"; exit 1; }
+            bash .github/scripts/registered.sh "$name" "$RUNNER_TEMP/$name.json" || exit 1
+          done
+          # The check must be able to fail: a name no mod registers has to be refused.
+          if bash .github/scripts/registered.sh session-band "$RUNNER_TEMP/session-band.json" command:not-registered >/dev/null; then
+            echo "::error::registered.sh passed a name that no mod registers"
+            exit 1
+          fi
       - name: Test every plugin that has tests
         run: |
           for p in plugins/*/; do

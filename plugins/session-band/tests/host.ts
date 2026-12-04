@@ -10,13 +10,17 @@ export const HOME = '/Users/k'
 const PROPS = { bodyColumns: 120, hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 5, scroll: { offset: 0, bodyRows: 5 }, view: {} } as never
 
 // A host with a frozen clock and a session cost the test sets. Of the files asked
-// about, only those in `files` exist; the notifier app runs and exits 0, and
-// PushNotification records what it was asked to send.
+// about, only those in `files` exist; the notifier app runs and exits 0,
+// PushNotification records what it was asked to send, and the usage reports the
+// prompt cache in `promptCache`, none unless the test sets it.
 export const setup = (on: OnT, files: (path: string) => boolean = () => false) => {
   const clock = mock.clock(on, { now: T0 })
   mock.env(on, { HOME })
-  const host = { usd: 0, pushed: [] as string[], ran: [] as string[][] }
-  on('session.usage', () => ({ value: { cost: { usd: host.usd }, context: { percent: 10 } } }) as never)
+  const host = { usd: 0, pushed: [] as string[], ran: [] as string[][], promptCache: undefined as unknown, usageReads: 0 }
+  on('session.usage', () => {
+    host.usageReads += 1
+    return { value: { cost: { usd: host.usd }, context: { percent: 10 }, ...(host.promptCache === undefined ? {} : { promptCache: host.promptCache }) } } as never
+  })
   on('session.cwd', () => ({ value: '/work/demo' }) as never)
   on('session.id', () => ({ value: 'session-1' }) as never)
   on('fs.exists', (_$, e) => ({ value: files((e as { path: string }).path) }) as never)

@@ -69,7 +69,7 @@ or for every session (including the desktop app) through `env` in `~/.claude/set
 
 `git pull` in the clone updates a mod loaded this way; copied skills need copying again.
 
-Mods are built on function hooks (`hooks/register.tsx`), an early-access Claude Code API: CI checks them on Claude Code 2.1.330, and the API may change between releases. If a mod installed from the marketplace does not show up, load it by hand as above.
+Mods are built on function hooks (`hooks/register.tsx`), an early-access Claude Code API: CI checks them on Claude Code 2.1.330 and 2.1.336, and the API may change between releases. If a mod installed from the marketplace does not show up, load it by hand as above.
 
 ## Try it
 

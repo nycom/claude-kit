@@ -611,11 +611,14 @@ const compactionOf = async ($: EngineInterface): Promise<Compaction | null> => {
   return compaction
 }
 
+// A savvy worker, by its name past one optional `<plugin>:` prefix: the plugin is named
+// `savvy-flow` itself, so `savvy-flow:general-purpose` is not one and `x:savvy-medium` is.
+export const isSavvy = (type: string): boolean => type.replace(/^[^:]*:/, '').startsWith('savvy-')
+
 // `savvy-careful`, or `savvy-flow:savvy-careful` when the agents ship in a plugin.
 const tierOf = (type: string): string => {
-  const bare = type.replace(/^[^:]*:/, '')
-  const t = bare.replace(/^savvy-/, '').toLowerCase()
-  return Object.hasOwn(TIER_COLOR, t) && bare.startsWith('savvy-') ? t : 'other'
+  const t = type.replace(/^[^:]*:/, '').replace(/^savvy-/, '').toLowerCase()
+  return isSavvy(type) && Object.hasOwn(TIER_COLOR, t) ? t : 'other'
 }
 
 // A model id read for its family, version and long-window suffix, in either order the ids
@@ -688,7 +691,7 @@ const titleOf = (titles: string[], description: string): string | undefined => {
 type SpawnLike = { subagentType: string; prompt: string; description: string; resume?: unknown; fork?: boolean; isTeammate?: boolean }
 export const briefFor = (e: SpawnLike, f: Flow | null, mode: unknown): string => {
   if (e.prompt.includes(STEP_TOOL)) return ''
-  if (e.subagentType.startsWith('savvy-')) return STEP_BRIEF
+  if (isSavvy(e.subagentType)) return STEP_BRIEF
   if (mode !== 'flow' || e.resume || e.fork || e.isTeammate || !f || f.isFinished || !f.tasks?.length) return ''
   return titleOf(f.tasks.map(t => t.title), e.description) ? STEP_BRIEF_ANY : ''
 }
@@ -2025,7 +2028,7 @@ export const register: Register = (on, options) => {
   // Safety net: worker launches move the faint layer even if the orchestrator forgets to report.
   on('tool.call', { tool: 'Agent' }, async ($, e, next) => {
     const type = String(e.subagent_type ?? '')
-    if (!type.startsWith('savvy-')) return next(e)
+    if (!isSavvy(type)) return next(e)
 
     await updateRealFlow($, prev => {
       const base = prev && !prev.isFinished ? { ...blank(), ...prev } : blank()
@@ -2206,7 +2209,7 @@ export const register: Register = (on, options) => {
     await update($, now, () => at)
     await retick($)
     // The default 'any' opens the pane for every subagent; 'savvy' keeps it for savvy workers only.
-    if (options.autoOpen !== 'savvy' || e.subagentType.startsWith('savvy-')) {
+    if (options.autoOpen !== 'savvy' || isSavvy(e.subagentType)) {
       const f = await read($, flow)
       await autoOpen($, f && !f.isFinished ? f.title : 'savvy-flow')
     }
@@ -2245,11 +2248,12 @@ export const register: Register = (on, options) => {
                 (usage.cache_creation_input_tokens || 0) +
                 (usage.output_tokens || 0),
               contextMax: windowFor(model, cap, mainModel),
+              // Cache reads are the same context read again on every request: adding them would
+              // count the context once per step, so they stay out of the total.
               tokens:
                 a.tokens +
                 (usage.input_tokens || 0) +
                 (usage.output_tokens || 0) +
-                (usage.cache_read_input_tokens || 0) +
                 (usage.cache_creation_input_tokens || 0),
               costUsd: a.costUsd + costOf(model, usage, true),
               steps: a.steps + 1,
@@ -2286,7 +2290,6 @@ export const register: Register = (on, options) => {
                   tokens:
                     e.usage.input_tokens +
                     e.usage.output_tokens +
-                    e.usage.cache_read_input_tokens +
                     e.usage.cache_creation_input_tokens,
                   costUsd: costOf(e.usage.model || a.model, e.usage, false),
                 }
