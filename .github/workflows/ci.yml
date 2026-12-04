@@ -65,6 +65,8 @@ jobs:
         with:
           fetch-depth: 0
       - run: bash .github/scripts/versions.sh check "origin/$GITHUB_BASE_REF"
+      # The release logic against a throwaway repo and a stub gh: no tag leaves the runner.
+      - run: bash .github/scripts/release.test.sh
   # Each push to a PR from this repo becomes a prerelease tag a tester can add as a marketplace.
   beta:
     needs: [checks, versions]

@@ -37,6 +37,8 @@ clawpit is also published by its own marketplace: never enable `clawpit@claude-k
 
 Restart the session afterwards. Plugin skills and agents are namespaced: the skill is `/savvy-flow:savvy-flow`, the agents `savvy-flow:savvy-careful` and so on.
 
+Each release of a plugin is tagged twice on the same commit: `<name>-v<version>` (with the GitHub release) and `<name>--v<version>`, the form plugin version ranges resolve against. Releases before savvy-progress 1.6.0 carry only the first, except a plugin's version that is current when the change lands.
+
 ### By hand
 
 ```bash
