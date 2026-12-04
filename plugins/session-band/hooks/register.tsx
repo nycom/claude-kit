@@ -157,8 +157,8 @@ let lastColumns: number | null = null
 
 // The fill is of the auto-compact window when the host's /context summary gives it (most 1M models
 // compact at about 367k of 400k since Claude Code 2.1.334), else of the model's window. The summary
-// runs a /context analysis, so only the main turn's end asks for it; model steps and subagent turns
-// fill against the window it last gave. Past the window it shows 100.
+// runs a /context analysis, so only the main turn's end asks for it, and the first main turn's start of a
+// session or load; model steps and subagent turns fill against the window it last gave. Past it shows 100.
 let compactWindow: number | undefined
 const refresh = async ($: EngineInterface, withBreakdown = false) => {
   const usage = await (withBreakdown ? $.session.usage({ breakdown: 'summary' }) : $.session.usage())
@@ -179,6 +179,11 @@ const refresh = async ($: EngineInterface, withBreakdown = false) => {
   }))
   return usage
 }
+
+const refreshWindow = ($: EngineInterface) =>
+  refresh($, true).catch((err: unknown) => {
+    $.ui.log(`session-band: no context breakdown: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' })
+  })
 
 // Each request moves the host's expiry, so an idle session re-reads it. Only a
 // deadline the host gave is re-read: the 60-minute timer and a demo deadline stay.
@@ -343,6 +348,8 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     booted = null
+    // /clear or /model can change the window: the next main turn start reads it again.
+    compactWindow = undefined
     await boot($)
     return result
   })
@@ -380,6 +387,7 @@ export const register: Register = on => {
     const total = (await $.session.usage()).cost?.usd ?? 0
     await update($, stats, s => ({ ...s, turn: s.turn + 1, costAtStart: total, total }))
     await update($, isBusy, () => true)
+    if (compactWindow === undefined) await refreshWindow($)
 
     return next(e)
   })
@@ -428,9 +436,7 @@ export const register: Register = on => {
       await update($, isBusy, () => false)
       await update($, warned, () => 0)
       // After the countdown is armed: the summary can be slow, or fail (over a remote connection).
-      await refresh($, true).catch((err: unknown) => {
-        $.ui.log(`session-band: no context breakdown: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' })
-      })
+      await refreshWindow($)
     }
 
     return result
