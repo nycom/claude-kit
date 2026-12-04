@@ -28,15 +28,18 @@ const hostCache = (usage: unknown): HostCache | null => {
   return typeof found === 'object' && found !== null ? (found as HostCache) : null
 }
 
-const hostExpiry = (usage: unknown): number | null => {
+// The unit of expiresAt is not confirmed on every host: only a ms epoch within two hours
+// of now is taken. A count in seconds, or one far out, reads as no expiry.
+const MAX_SKEW_MS = 2 * 60 * 60 * 1000
+const hostExpiry = (usage: unknown, now: number): number | null => {
   const at = hostCache(usage)?.expiresAt
-  return typeof at === 'number' && Number.isFinite(at) ? at : null
+  return typeof at === 'number' && Number.isFinite(at) && Math.abs(at - now) <= MAX_SKEW_MS ? at : null
 }
 
 // The deadline after an answer: the host's expiry; without one, its ttl from the
 // answer; null when the host reports no prompt cache (then the 60-minute timer).
 const hostDeadline = (usage: unknown, answeredAt: number): { expiresAt: number; source: 'host' | 'ttl' } | null => {
-  const at = hostExpiry(usage)
+  const at = hostExpiry(usage, answeredAt)
   if (at !== null) return { expiresAt: at, source: 'host' }
   const ttl = hostCache(usage)?.ttl
   const ms = ttl === '5m' ? 5 * 60 * 1000 : ttl === '1h' ? CACHE_TTL_MS : null
@@ -170,9 +173,9 @@ const refresh = async ($: EngineInterface) => {
 const resync = async ($: EngineInterface) => {
   const before = await read($, cache)
   if (before.source === undefined || before.expiresAt === null) return
-  const at = hostExpiry(await $.session.usage().catch(() => null))
-  if (at === null || at === before.expiresAt) return
   const now = await $.clock.now()
+  const at = hostExpiry(await $.session.usage().catch(() => null), now)
+  if (at === null || at === before.expiresAt) return
   await update($, cache, c =>
     c.source === undefined || c.expiresAt !== before.expiresAt
       ? c

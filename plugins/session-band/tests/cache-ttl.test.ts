@@ -167,3 +167,39 @@ test('demo on a host without promptCache still previews both warnings', async ($
   expect(host.pushed).toEqual(['demo: Prompt cache expires in 7 min', FIVE])
   expect(await bandText($)).toContain('05:00')
 })
+
+// The unit of expiresAt is unconfirmed on newer hosts: only a ms epoch within two hours of now is
+// taken, anything else counts as absent (then the ttl, then the 60-minute timer).
+test('an expiresAt in seconds falls back to the 60-minute timer', async ($, on) => {
+  const { host } = setup(on)
+  host.promptCache = { isWarm: true, expiresAt: Math.floor((T0 + 30 * MINUTE) / 1000) }
+  await start($)
+  await answer($)
+  expect(await bandText($)).toContain('60:00')
+})
+
+test('an expiresAt more than two hours out falls back to the ttl', async ($, on) => {
+  const { host } = setup(on)
+  host.promptCache = cached(T0 + 3 * 60 * MINUTE, '5m')
+  await start($)
+  await answer($)
+  expect(await bandText($)).toContain('05:00')
+})
+
+test('an expiresAt exactly two hours out is taken', async ($, on) => {
+  const { host } = setup(on)
+  host.promptCache = cached(T0 + 120 * MINUTE)
+  await start($)
+  await answer($)
+  expect(await bandText($)).toContain('120:00')
+})
+
+test('an implausible expiresAt on the idle re-read keeps the deadline it had', async ($, on) => {
+  const { clock, host } = setup(on)
+  host.promptCache = cached(T0 + 30 * MINUTE)
+  await start($)
+  await answer($)
+  host.promptCache = cached(Math.floor((T0 + 90 * MINUTE) / 1000))
+  await clock.advance(2 * MINUTE)
+  expect(await bandText($)).toContain('28:00')
+})
