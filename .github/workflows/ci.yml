@@ -7,14 +7,24 @@ permissions:
   contents: read
 jobs:
   checks:
+    name: checks (Claude Code ${{ matrix.claude }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The version in daily use.
+          - claude: '2.1.330'
+          # The newest tested. Its JSON report lists the names a mod registers (2.1.333 and later).
+          - claude: '2.1.336'
+            names: true
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      # Pinned: the mod API changes between releases. Bump it on purpose.
-      - run: npm install -g @anthropic-ai/claude-code@2.1.330
+      # Pinned: the mod API changes between releases. Bump a version on purpose.
+      - run: npm install -g @anthropic-ai/claude-code@${{ matrix.claude }}
       # validate reports type errors as warnings and still exits 0: fail on them here.
       - name: Validate the catalog and every plugin
         run: |
