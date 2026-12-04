@@ -203,3 +203,40 @@ test('an implausible expiresAt on the idle re-read keeps the deadline it had', a
   await clock.advance(2 * MINUTE)
   expect(await bandText($)).toContain('28:00')
 })
+
+// An idle session re-reads a host deadline once a minute, and never while a turn runs.
+test('an idle host deadline is re-read once a minute, and not while busy', async ($, on) => {
+  const { clock, host } = setup(on)
+  host.promptCache = cached(T0 + 50 * MINUTE)
+  await start($)
+  await answer($)
+  const reads = host.usageReads
+  await clock.advance(3 * MINUTE)
+  expect(host.usageReads - reads).toBe(3)
+
+  await turnStart($)
+  const busy = host.usageReads
+  await clock.advance(3 * MINUTE)
+  expect(host.usageReads).toBe(busy)
+})
+
+// A re-read that an answer overtakes must not put back the older expiry it read.
+test('an answer landing during the idle re-read keeps its own deadline', async ($, on) => {
+  const { clock, host } = setup(on)
+  host.promptCache = cached(T0 + 30 * MINUTE)
+  await start($)
+  await answer($)
+
+  host.promptCache = cached(T0 + 45 * MINUTE)
+  let release!: () => void
+  let taken!: () => void
+  const held = new Promise<void>(r => (taken = r))
+  host.gate = { wait: new Promise<void>(r => (release = r)), taken }
+  const idle = clock.advance(MINUTE)
+  await held
+  host.promptCache = cached(T0 + 80 * MINUTE)
+  await answer($)
+  release()
+  await idle
+  expect(await bandText($)).toContain('79:00')
+})

@@ -16,10 +16,18 @@ const PROPS = { bodyColumns: 120, hasSurvey: false, isCollapsed: false, isWorkin
 export const setup = (on: OnT, files: (path: string) => boolean = () => false) => {
   const clock = mock.clock(on, { now: T0 })
   mock.env(on, { HOME })
-  const host = { usd: 0, pushed: [] as string[], ran: [] as string[][], promptCache: undefined as unknown, usageReads: 0 }
-  on('session.usage', () => {
+  // `gate`, when set, holds the next usage read (with the promptCache of its start): `taken` runs as it is held, until `wait` settles.
+  const host = { usd: 0, pushed: [] as string[], ran: [] as string[][], promptCache: undefined as unknown, usageReads: 0, gate: undefined as { wait: Promise<void>; taken: () => void } | undefined }
+  on('session.usage', async () => {
     host.usageReads += 1
-    return { value: { cost: { usd: host.usd }, context: { percent: 10 }, ...(host.promptCache === undefined ? {} : { promptCache: host.promptCache }) } } as never
+    const promptCache = host.promptCache
+    const gate = host.gate
+    host.gate = undefined
+    if (gate) {
+      gate.taken()
+      await gate.wait
+    }
+    return { value: { cost: { usd: host.usd }, context: { percent: 10 }, ...(promptCache === undefined ? {} : { promptCache }) } } as never
   })
   on('session.cwd', () => ({ value: '/work/demo' }) as never)
   on('session.id', () => ({ value: 'session-1' }) as never)
