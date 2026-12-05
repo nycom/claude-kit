@@ -15,12 +15,13 @@ const PROPS = { bodyColumns: 120, hasSurvey: false, isCollapsed: false, isWorkin
 // prompt cache in `promptCache`, none unless the test sets it. A usage read that asks for a
 // breakdown gets `breakdown` (none unless set), or throws while `isBreakdownDown`, and is counted in `breakdownReads`.
 // The context holds `tokens` of a 1M window (10%). Registered commands are kept in
-// `commands`; `isRegistryDown` makes registering throw.
+// `commands`; `isRegistryDown` makes registering throw. The session's prompt count is `turns`, 0 unless set;
+// `isTurnsDown` makes reading it throw.
 export const setup = (on: OnT, files: (path: string) => boolean = () => false) => {
   const clock = mock.clock(on, { now: T0 })
   mock.env(on, { HOME })
   // `gate`, when set, holds the next usage read (with the promptCache of its start): `taken` runs as it is held, until `wait` settles.
-  const host = { breakdown: undefined as unknown, breakdownReads: 0, isBreakdownDown: false, tokens: 100_000, commands: [] as string[], isRegistryDown: false, usd: 0, pushed: [] as string[], ran: [] as string[][], promptCache: undefined as unknown, usageReads: 0, gate: undefined as { wait: Promise<void>; taken: () => void } | undefined }
+  const host = { breakdown: undefined as unknown, breakdownReads: 0, isBreakdownDown: false, tokens: 100_000, commands: [] as string[], isRegistryDown: false, usd: 0, pushed: [] as string[], ran: [] as string[][], promptCache: undefined as unknown, usageReads: 0, turns: 0, isTurnsDown: false, gate: undefined as { wait: Promise<void>; taken: () => void } | undefined }
   on('session.usage', async (_$, e) => {
     host.usageReads += 1
     const isBreakdown = (e as { breakdown?: string }).breakdown !== undefined
@@ -34,6 +35,10 @@ export const setup = (on: OnT, files: (path: string) => boolean = () => false) =
       await gate.wait
     }
     return { value: { cost: { usd: host.usd }, context: { percent: Math.round(host.tokens / 10_000), tokens: host.tokens, window: 1_000_000, ...(isBreakdown && host.breakdown !== undefined ? { breakdown: host.breakdown } : {}) }, ...(promptCache === undefined ? {} : { promptCache }) } } as never
+  })
+  on('session.turns', () => {
+    if (host.isTurnsDown) throw new Error('no session bound')
+    return { value: host.turns } as never
   })
   on('session.cwd', () => ({ value: '/work/demo' }) as never)
   on('session.id', () => ({ value: 'session-1' }) as never)

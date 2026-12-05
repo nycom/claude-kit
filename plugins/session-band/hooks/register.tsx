@@ -385,7 +385,13 @@ export const register: Register = on => {
     if (e.agentId !== undefined) return next(e)
 
     const total = (await $.session.usage()).cost?.usd ?? 0
-    await update($, stats, s => ({ ...s, turn: s.turn + 1, costAtStart: total, total }))
+    // A session that already has a cost when the band first counts (resumed, or the mod loaded mid-session)
+    // takes the host's count of its prompts, this one included, as its cost keeps their history. /clear zeroes
+    // the cost, so its own command row never counts. Later turns count here, as the host's count also holds
+    // interrupted prompts and local slash commands. A host that cannot say leaves the local count.
+    const isResumed = (await read($, stats)).turn === 0 && total > 0
+    const hostTurns = isResumed ? await $.session.turns().catch(() => 0) : 0
+    await update($, stats, s => ({ ...s, turn: Math.max(s.turn + 1, hostTurns), costAtStart: total, total }))
     await update($, isBusy, () => true)
     if (compactWindow === undefined) await refreshWindow($)
 
