@@ -77,7 +77,7 @@
         "url": "https://github.com/nycom/skills.git",
         "path": "plugins/handoff"
       },
-      "description": "Skill: write a verified handoff file so a fresh session can continue the work, or resume from one with a drift check.",
+      "description": "Skill and hooks: write a verified handoff file so a fresh session can continue the work, or resume from one with a drift check; snapshots git state before compaction.",
       "category": "skill"
     },
     {
