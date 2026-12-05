@@ -41,12 +41,7 @@ While the clawpit mod is loaded and has taken over (its `takeover` flag is on), 
 
 ### Atom contract version
 
-Other plugins read savvy's atoms (`flow`, `agents`, `background`, `need`, `stages`, `status`). Since 1.6.0 savvy also writes the version of that contract, so a reader can tell builds apart:
-
-- **Where:** plugin state, plugin `savvy-progress`, key `contract` (read it as `read($, { plugin: 'savvy-progress', key: 'contract' })`). It is a key of its own: no atom changes shape.
-- **Type and value:** a number, `1`, written at boot (again after a reload, always the same value).
-- **Missing:** treat it as `1`. Builds up to 1.5.0 write no key and ship the same shapes.
-- **Changes:** the number goes up only when an atom changes shape. A new optional field keeps it. `2` is held for the headless savvy, whose UI moves to clawpit.
+Other plugins read savvy's atoms (`flow`, `agents`, `background`, `need`, `stages`, `status`). Since 1.6.0 savvy also writes the version of that contract, plugin state `savvy-progress` / key `contract`, the number `1`; a missing key means `1`. The full contract (tools, settings, stage words, tiers, every atom and field, and how this version changes) is written down in [CONTRACT.md](../../CONTRACT.md).
 
 ## Panel behaviour
 

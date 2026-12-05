@@ -155,18 +155,35 @@ const tierFor = (columns: number) => {
 // Last measured width, for `/session_data width` while tuning TIER_MIN; debug only.
 let lastColumns: number | null = null
 
-const refresh = async ($: EngineInterface) => {
-  const usage = await $.session.usage()
+// The fill is of the auto-compact window when the host's /context summary gives it (most 1M models
+// compact at about 367k of 400k since Claude Code 2.1.334), else of the model's window. The summary
+// runs a /context analysis, so only the main turn's end asks for it, and the first main turn's start of a
+// session or load; model steps and subagent turns fill against the window it last gave. Past it shows 100.
+let compactWindow: number | undefined
+const refresh = async ($: EngineInterface, withBreakdown = false) => {
+  const usage = await (withBreakdown ? $.session.usage({ breakdown: 'summary' }) : $.session.usage())
   const { cost, context } = usage
+  const breakdown = context.breakdown
+  if (breakdown) compactWindow = breakdown.rawMaxTokens
+  const fill = breakdown
+    ? breakdown.percentage
+    : compactWindow && context.tokens !== undefined
+      ? (context.tokens / compactWindow) * 100
+      : context.percent
   const total = cost?.usd ?? 0
   await update($, stats, s => ({
     ...s,
     total,
     turnCost: total - s.costAtStart,
-    context: context.percent ?? s.context,
+    context: fill === undefined ? s.context : Math.min(100, Math.round(fill)),
   }))
   return usage
 }
+
+const refreshWindow = ($: EngineInterface) =>
+  refresh($, true).catch((err: unknown) => {
+    $.ui.log(`session-band: no context breakdown: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' })
+  })
 
 // Each request moves the host's expiry, so an idle session re-reads it. Only a
 // deadline the host gave is re-read: the 60-minute timer and a demo deadline stay.
@@ -264,55 +281,81 @@ const notifyCacheExpiry = async ($: EngineInterface, minutes: number) => {
   if (!isDelivered) $.ui.toast(`⏳ ${text}`, { timeoutMs: 30000 })
 }
 
-export const register: Register = on => {
-  on('session.start', async ($, e, next) => {
-    const result = await next(e)
+// Once per load and session: a reload inside a running session fires no session.start, so the
+// next turn or /session_data runs this there. The timers of an earlier boot in this load are
+// cancelled first, so a new session (/clear) never ticks twice.
+let booted: Promise<void> | null = null
+let timers: { cancel(): void }[] = []
+// A failed boot is forgotten, so the next hook tries again; a newer boot is left in place.
+const boot = ($: EngineInterface): Promise<void> => {
+  const mine: Promise<void> = (booted ??= startUp($).catch((err: unknown) => {
+    if (booted === mine) booted = null
+    $.ui.log(`session-band: boot failed: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' })
+    throw err
+  }))
+  return mine
+}
+async function startUp($: EngineInterface): Promise<void> {
+  await $.command.register({
+    name: 'session_data',
+    description: 'Show or hide the session band; `demo <minutes>` previews the cache warning',
+  })
+  // Cancel, arm and keep with no await between, so two overlapping boots leave one set of timers.
+  for (const t of timers) t.cancel()
 
-    await $.command.register({
-      name: 'session_data',
-      description: 'Show or hide the session band; `demo <minutes>` previews the cache warning',
-    })
+  const tick = $.clock.every(1000, async () => {
+    const { expiresAt } = await read($, cache)
+    if (expiresAt === null) return
 
-    $.clock.every(1000, async () => {
-      const { expiresAt } = await read($, cache)
-      if (expiresAt === null) return
+    let left = secondsUntil(expiresAt, await $.clock.now())
+    const current = await read($, cache)
+    if (left !== current.secondsLeft) {
+      const seen = left
+      await update($, cache, c => ({ ...c, expiresAt: c.expiresAt ?? expiresAt, secondsLeft: seen }))
+    }
 
-      let left = secondsUntil(expiresAt, await $.clock.now())
-      const current = await read($, cache)
-      if (left !== current.secondsLeft) {
-        const seen = left
-        await update($, cache, c => ({ ...c, expiresAt: c.expiresAt ?? expiresAt, secondsLeft: seen }))
-      }
+    let minutes = dueMinutes(current, left)
+    if (minutes === null || (await read($, isBusy))) return
+    if (isAnnounced(minutes, await read($, warned))) return
 
-      let minutes = dueMinutes(current, left)
+    // A host deadline may have moved since the last re-read: ask before announcing.
+    if (current.source !== undefined) {
+      await resync($)
+      const fresh = await read($, cache)
+      if (fresh.expiresAt === null) return
+      left = secondsUntil(fresh.expiresAt, await $.clock.now())
+      minutes = dueMinutes(fresh, left)
       if (minutes === null || (await read($, isBusy))) return
       if (isAnnounced(minutes, await read($, warned))) return
+    }
 
-      // A host deadline may have moved since the last re-read: ask before announcing.
-      if (current.source !== undefined) {
-        await resync($)
-        const fresh = await read($, cache)
-        if (fresh.expiresAt === null) return
-        left = secondsUntil(fresh.expiresAt, await $.clock.now())
-        minutes = dueMinutes(fresh, left)
-        if (minutes === null || (await read($, isBusy))) return
-        if (isAnnounced(minutes, await read($, warned))) return
-      }
+    const announce = minutes
+    await update($, warned, () => announce)
+    await notifyCacheExpiry($, Math.ceil(left / 60))
+  })
 
-      const announce = minutes
-      await update($, warned, () => announce)
-      await notifyCacheExpiry($, Math.ceil(left / 60))
-    })
+  const resyncing = $.clock.every(CACHE_RESYNC_MS, async () => {
+    if (await read($, isBusy)) return
+    await resync($)
+  })
 
-    $.clock.every(CACHE_RESYNC_MS, async () => {
-      if (await read($, isBusy)) return
-      await resync($)
-    })
+  timers = [tick, resyncing]
+}
 
+export const register: Register = on => {
+  // A reload that reuses this module instance boots again from here; no test covers it (the kit loads a fresh module per test).
+  booted = null
+  on('session.start', async ($, e, next) => {
+    const result = await next(e)
+    booted = null
+    // /clear or /model can change the window: the next main turn start reads it again.
+    compactWindow = undefined
+    await boot($)
     return result
   })
 
   on('command.run', { command: 'session_data' }, async ($, e) => {
+    await boot($).catch(() => undefined)
     // `/session_data demo <minutes>` fakes the cache deadline to preview the warnings;
     // the next answer resets it.
     const demo = e.args.trim().match(/^demo\s+(\d+(?:\.\d+)?)$/)
@@ -338,11 +381,13 @@ export const register: Register = on => {
   })
 
   on('turn.start', async ($, e, next) => {
+    await boot($).catch(() => undefined)
     if (e.agentId !== undefined) return next(e)
 
     const total = (await $.session.usage()).cost?.usd ?? 0
     await update($, stats, s => ({ ...s, turn: s.turn + 1, costAtStart: total, total }))
     await update($, isBusy, () => true)
+    if (compactWindow === undefined) await refreshWindow($)
 
     return next(e)
   })
@@ -376,6 +421,7 @@ export const register: Register = on => {
   })
 
   on('turn.complete', async ($, e, next) => {
+    await boot($).catch(() => undefined)
     const result = await next(e)
     const usage = await refresh($)
 
@@ -389,6 +435,8 @@ export const register: Register = on => {
       })
       await update($, isBusy, () => false)
       await update($, warned, () => 0)
+      // After the countdown is armed: the summary can be slow, or fail (over a remote connection).
+      await refreshWindow($)
     }
 
     return result

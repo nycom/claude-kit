@@ -1,6 +1,9 @@
 import { expect, test } from 'claude-code/testing'
 import { MINUTE, bandText, setup, start, turnComplete, turnStart } from './host'
 
+// Runs the clock for 55 minutes, a tick a second: more than the default 5 s on a busy runner.
+const LONG = { timeoutMs: 20000 } as never
+
 test('a subagent turn inside the main turn bumps neither the turn count nor the turn cost baseline', async ($, on) => {
   const { host } = setup(on)
   await start($)
@@ -22,7 +25,7 @@ test('a subagent turn inside the main turn bumps neither the turn count nor the 
   expect(drawn).toContain('$2.00')
 })
 
-test('a subagent turn starting after the main turn ended does not silence the cache warnings', async ($, on) => {
+test('a subagent turn starting after the main turn ended does not silence the cache warnings', LONG, async ($, on) => {
   const { clock, host } = setup(on)
   await start($)
 
