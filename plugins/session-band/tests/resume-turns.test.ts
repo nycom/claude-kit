@@ -31,6 +31,7 @@ test('a resumed session takes its first number from the host and counts on from 
   const { host } = setup(on)
   await start($)
 
+  host.usd = 0.3
   host.turns = 4
   await turnStart($)
   await turnComplete($)
@@ -87,4 +88,20 @@ test('a host that cannot count the prompts leaves the turn count local', async (
   await turnComplete($)
 
   expect(await bandText($)).toContain('"2"')
+})
+
+// /clear zeroes the host cost but its own command row can stay in the host's prompt count.
+test('a cleared session starts at turn 1 even when the host counts the /clear command', async ($, on) => {
+  const { host } = setup(on)
+  await start($)
+
+  host.usd = 0
+  host.turns = 2
+  await turnStart($)
+  host.usd = 0.41
+  await turnComplete($)
+
+  const drawn = await bandText($)
+  expect(drawn).toContain('"1"')
+  expect(drawn).not.toContain('"2"')
 })
