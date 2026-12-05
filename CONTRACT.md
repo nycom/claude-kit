@@ -260,3 +260,4 @@ session-band.field:Cache.armedSeconds
 
 - 2026-12-05: this file. Contract 1 written down as shipped in savvy-progress 1.6.0, session-band 0.2.3 and savvy-flow 1.2.2. Nothing changed. session-band 0.2.4 ships beside it with no new or renamed name: a reload fix, and `stats.context` counts against the auto-compact window when the host reports one (still a percent, 0 to 100).
 - 2026-12-05: savvy-progress 1.7.0 adds the optional `AgentRun.endReason`. No other change; the contract version stays 1.
+- 2026-12-05: session-band 0.2.6: on a resumed session `stats.turn` counts on from the resumed turns, as `stats.total` already counts their cost. No name, field or type changes; the contract version stays 1.
