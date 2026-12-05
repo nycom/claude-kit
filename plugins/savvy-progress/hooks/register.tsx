@@ -6,6 +6,8 @@ import type { ControlProps } from './controls'
 import { DEMO_LENGTH, DEMO_PREFIX, DEMO_QUESTIONS, demoFrame } from './demo'
 import type { DemoStyle } from './demo'
 import type { MarkProps } from './mark'
+import { clip, norm, oneLine, str, STRINGS } from './strings'
+import type { Lang } from './strings'
 import { costOf, modelName, modelOf, windowFor, withModel } from './pricing'
 import type { Compaction, Usage } from './pricing'
 export { modelOf, windowFor }
@@ -190,117 +192,6 @@ async function loadTheme($: EngineInterface): Promise<void> {
 // Language: the `language` option, else Claude Code's `language` setting, else the
 // process locale; English when nothing says Russian.
 
-type Lang = 'en' | 'ru'
-
-const STRINGS = {
-  en: {
-    pane: 'Agents',
-    cost: 'Cost',
-    tokens: 'Tokens',
-    time: 'Time',
-    running: 'Running',
-    finished: 'Ended',
-    planned: 'Planned',
-    empty: 'No subagents yet.',
-    round: 'round',
-    failed: 'error',
-    after: 'after',
-    tokensWord: 'tokens',
-    agentsCount: 'agents',
-    isRunning: 'running',
-    isFinished: 'finished',
-    isPlanned: 'planned',
-    opened: 'Agents panel opened.',
-    demoStarted: (s: number, hasX: boolean) => `Demo started: ${s} seconds. Stop it with /agents-info demo stop${hasX ? " or the band's ✕" : ''}.`,
-    demoStopped: 'Demo stopped; the panel is back to what it showed before.',
-    demoIdle: 'No demo is running.',
-    demoBusy: 'Agents are running; run the demo again once they end.',
-    demoFinished: 'Demo flow finished',
-    closed: 'Agents panel closed.',
-    done: 'Done',
-    plan: 'Plan',
-    design: 'Design',
-    tasks: 'Tasks',
-    review: 'Review',
-    busy: 'running',
-    doneWord: 'done',
-    took: 'took',
-    failedAfter: 'failed after',
-    isFailed: 'failed',
-    stopped: 'stopped',
-    stoppedAfter: 'stopped after',
-    needsInput: 'Needs input',
-    failedFlag: 'Failed',
-    agent: 'agent',
-    toastInput: 'needs input',
-    toastFailed: (n: number) => `failed ${n} times`,
-    chip: (n: number) => `⚠ ${n} ${n === 1 ? 'needs' : 'need'} attention`,
-    background: 'Background',
-    nextIn: (t: string) => `next in ${t}`,
-    due: 'due',
-    moreRunning: (n: number) => `+${n} more running`,
-    morePlanned: (n: number) => `+${n} more planned`,
-    moreEnded: (n: number) => `+${n} more ended`,
-    stopFailed: (what: string, err: string) => `could not stop ${clip(what, 60)}: ${err}`,
-    bootFailed: (err: string) => `savvy-progress did not finish starting: ${clip(err, 120)}. Its progress and step tools or /agents-info may be missing; it tries again with the next prompt.`,
-    nextGate: 'next gate',
-    kinds: { shell: 'shell', monitor: 'monitor', cron: 'scheduled', wakeup: 'loop wakeup' },
-  },
-  ru: {
-    pane: 'Агенты',
-    cost: 'Стоимость',
-    tokens: 'Токены',
-    time: 'Время',
-    running: 'Работают',
-    finished: 'Закончили',
-    planned: 'Запланированы',
-    empty: 'Субагентов пока нет.',
-    round: 'раунд',
-    failed: 'ошибка',
-    after: 'после',
-    tokensWord: 'токенов',
-    agentsCount: 'агентов',
-    isRunning: 'работает',
-    isFinished: 'завершён',
-    isPlanned: 'запланирована',
-    opened: 'Панель агентов открыта.',
-    demoStarted: (s: number, hasX: boolean) => `Демо запущено: ${s} секунд. Остановить: /agents-info demo stop${hasX ? ' или ✕ на полосе' : ''}.`,
-    demoStopped: 'Демо остановлено; панель вернулась к прежнему виду.',
-    demoIdle: 'Демо не запущено.',
-    demoBusy: 'Агенты работают; запустите демо, когда они закончат.',
-    demoFinished: 'Демо-поток завершён',
-    closed: 'Панель агентов закрыта.',
-    done: 'Готово',
-    plan: 'План',
-    design: 'Дизайн',
-    tasks: 'Задачи',
-    review: 'Ревью',
-    busy: 'в работе',
-    doneWord: 'готово',
-    took: 'заняло',
-    failedAfter: 'ошибка через',
-    isFailed: 'с ошибкой',
-    stopped: 'остановлен',
-    stoppedAfter: 'остановлен через',
-    needsInput: 'Нужен ответ',
-    failedFlag: 'Неудач',
-    agent: 'агент',
-    toastInput: 'нужен ответ',
-    toastFailed: (n: number) => `неудач: ${n}`,
-    chip: (n: number) => `⚠ ${n} ${n === 1 ? 'требует' : 'требуют'} внимания`,
-    background: 'Фоновые',
-    nextIn: (t: string) => `через ${t}`,
-    due: 'пора',
-    moreRunning: (n: number) => `+${n} ещё работают`,
-    morePlanned: (n: number) => `+${n} ещё запланированы`,
-    moreEnded: (n: number) => `+${n} ещё закончили`,
-    stopFailed: (what: string, err: string) => `не удалось остановить ${clip(what, 60)}: ${err}`,
-    bootFailed: (err: string) => `savvy-progress не запустился до конца: ${clip(err, 120)}. Инструментов progress и step или /agents-info может не быть; новая попытка — со следующим запросом.`,
-    nextGate: 'следующий шаг',
-    kinds: { shell: 'команда', monitor: 'монитор', cron: 'по расписанию', wakeup: 'пробуждение цикла' },
-  },
-} as const
-
 // Module scope is fine here: boot sets it again on every load and session.
 let lang: Lang = 'en'
 // The option showCost: false leaves the estimate out of what savvy draws (the cost is still tracked).
@@ -406,8 +297,6 @@ const FONT = "-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-ser
 
 const xml = (s: string): string =>
   s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
-
-const clip = (s: string, max: number): string => (s.length > max ? s.slice(0, Math.max(1, max - 1)) + '…' : s)
 
 // CJK, fullwidth forms and emoji advance about 1em; at 0.56em a Chinese title was sized at half its width and the bar drew over it.
 // 中日韩文字、全角标点和 emoji 约占 1em；按 0.56em 算时中文标题宽度被低估近一半，进度条会压到标题上。
@@ -570,8 +459,6 @@ const tierOf = (type: string): string => {
   const t = type.replace(/^[^:]*:/, '').replace(/^savvy-/, '').toLowerCase()
   return isSavvy(type) && Object.hasOwn(TIER_COLOR, t) ? t : 'other'
 }
-
-const norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
 const fmtTokens = (n: number): string =>
   n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${Math.round(n)}`
@@ -1501,15 +1388,6 @@ async function endGoneTeammates($: EngineInterface): Promise<void> {
 
 // A notification's status that ends its task: present, and not one that says it still runs.
 const isFinal = (status: string | undefined): status is string => !!status && !/^(running|pending|in_progress)$/i.test(status)
-
-const str = (v: unknown): string => (typeof v === 'string' ? v : '')
-// A command or description on one line, without the control characters (an ESC from tool
-// output) the engine refuses in a Text or an Svg alt: one of them fails the whole drawing.
-const oneLine = (v: unknown): string =>
-  str(v)
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
 
 // The /status skill's block in a turn's last message: its `STATUS ` line and the first item
 // under LEFT ('' when that is "nothing left" or there is no LEFT); null when there is no block.
