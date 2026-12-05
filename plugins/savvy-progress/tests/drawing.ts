@@ -19,6 +19,13 @@ export type Drawing = Omit<Mounted<'desktop' | 'terminal'>, 'redraw'>
 export const T0 = Date.UTC(2026, 9, 9, 12, 2, 0)
 export const PROPS = { bodyColumns: 120, hasSurvey: false, maxRows: 5 } as never
 
+// The calls savvy's boot makes, answered, for a host that toasts: a boot that fails toasts once.
+export const answerBoot = (on: OnT) => {
+  mock.env(on, { HOME: '/home/k' })
+  on('tool.register', (_$, e) => ({ value: { tool: e.name } }))
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
+}
+
 // The host answers a spawn with w1, w2, ... and a background Bash with b1, b2, ...
 export const setup = (on: OnT) => {
   const clock = mock.clock(on, { now: T0 })

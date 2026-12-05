@@ -1,6 +1,6 @@
 import { expect, mock, test } from 'claude-code/testing'
 import type { Plugin } from 'claude-code/testing'
-import { imgOf, PROPS, setup, spawn } from './drawing'
+import { answerBoot, imgOf, PROPS, setup, spawn } from './drawing'
 import type { $T, OnT } from './drawing'
 
 const ASK = { tool: 'AskUserQuestion', questions: [{ question: '  Which\n database? ', header: 'db', options: [{ label: 'a', description: '' }, { label: 'b', description: '' }] }] }
@@ -12,6 +12,7 @@ let seen: unknown = undefined
 // the dialog is up; every call and toast the host received is kept.
 const host = (on: OnT) => {
   const clock = setup(on)
+  answerBoot(on)
   const calls: unknown[] = []
   const toasts: string[] = []
   let open = () => {}

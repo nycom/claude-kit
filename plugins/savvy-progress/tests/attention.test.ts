@@ -1,10 +1,12 @@
 import { expect, mock, test } from 'claude-code/testing'
+import { answerBoot } from './drawing'
 import type { $T, OnT } from './drawing'
 
 const STEP = 'mcp__savvy-progress__step'
 
 test('step flags failed and blocked workers, toasting once per reason', async ($, on) => {
   mock.clock(on)
+  answerBoot(on)
   // Nothing beneath the plugins draws the band; the engine's base answer is empty.
   on('ui.render', (h, e) => h.ui.resolve(e).Text({ children: [''] }))
   const toasts: string[] = []
@@ -82,6 +84,7 @@ test('step flags failed and blocked workers, toasting once per reason', async ($
 
 const setup = (on: OnT, below = '', toasts: string[] = []) => {
   mock.clock(on)
+  answerBoot(on)
   on('ui.render', (h, e) => h.ui.resolve(e).Text({ children: [below] }))
   on('ui.toast', (_$, e) => (toasts.push(e.text), { value: undefined }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
