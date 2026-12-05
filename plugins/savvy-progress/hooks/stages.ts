@@ -1,4 +1,4 @@
-// The flow's vocabulary: phases, the step brief, task titles and the stage words agent labels move the band with.
+// The flow's vocabulary: phases, the step brief, task titles, the task limits and the stage words agent labels move the band with.
 import type { AgentRun, Flow, Phase, PlannedTask } from '../types'
 import { norm } from './strings'
 
@@ -146,7 +146,7 @@ export const plannedOf = (f: Flow | null, list: AgentRun[]): Planned[] => {
 }
 
 // The tools' schemas are advice to the model, not a check: what a call may ask
-// the band and the panel to draw is bounded here.
+// the band and the panel to draw is bounded by these limits.
 export const MAX_TASKS = 200
 export const MAX_AFTER = 20
 export const MAX_TITLE = 120
