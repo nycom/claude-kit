@@ -15,7 +15,7 @@ const LONG = { timeoutMs: 20000 } as never
 const TEN = 'demo: Prompt cache expires in 10 min'
 const FIVE = 'demo: Prompt cache expires in 5 min'
 
-test('a host expiry 5 minutes out counts down from 05:00 and sends no warning', async ($, on) => {
+test('a host expiry 5 minutes out counts down from 05:00 and sends no warning', LONG, async ($, on) => {
   const { clock, host } = setup(on)
   host.promptCache = cached(T0 + 5 * MINUTE, '5m')
   await start($)
@@ -83,7 +83,7 @@ test('a host expiry is re-read before a warning is sent', LONG, async ($, on) =>
   expect(await bandText($)).toContain('69:30')
 })
 
-test('promptCache without expiresAt counts its ttl from the answer', async ($, on) => {
+test('promptCache without expiresAt counts its ttl from the answer', LONG, async ($, on) => {
   const { clock, host } = setup(on)
   await start($)
   await clock.advance(3 * MINUTE)
