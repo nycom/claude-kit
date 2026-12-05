@@ -224,6 +224,8 @@ const STRINGS = {
     took: 'took',
     failedAfter: 'failed after',
     isFailed: 'failed',
+    stopped: 'stopped',
+    stoppedAfter: 'stopped after',
     needsInput: 'Needs input',
     failedFlag: 'Failed',
     agent: 'agent',
@@ -274,6 +276,8 @@ const STRINGS = {
     took: 'заняло',
     failedAfter: 'ошибка через',
     isFailed: 'с ошибкой',
+    stopped: 'остановлен',
+    stoppedAfter: 'остановлен через',
     needsInput: 'Нужен ответ',
     failedFlag: 'Неудач',
     agent: 'агент',
@@ -1200,6 +1204,7 @@ const statusMark = (x: number, y: number, status: string, color: string, id = ''
   if (status === 'held') return platter(x, y, 4.59, color, '', false)
   if (status === 'done') return `<path d="M${x - 5} ${y}l3.5 3.5 6.5-7" fill="none" stroke="#3B9C5F" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>`
   if (status === 'failed') return `<path d="M${x - 4} ${y - 4}l8 8M${x + 4} ${y - 4}l-8 8" stroke="#D0453F" stroke-width="1.8" stroke-linecap="round"/>`
+  if (status === 'stopped') return `<rect x="${x - 3.5}" y="${y - 3.5}" width="7" height="7" rx="1.5" fill="#9a9a96"/>`
   return `<circle cx="${x}" cy="${y}" r="5" fill="none" stroke="#9a9a96" stroke-width="1.4"/><path d="M${x} ${y - 2.5}v2.8l1.8 1.2" fill="none" stroke="#9a9a96" stroke-width="1.4" stroke-linecap="round"/>`
 }
 
@@ -1266,6 +1271,10 @@ const progressOf = (a: AgentRun): number | null => {
 // Running, or ended and held for the finish moment: drawn in the Running group, never looping once ended.
 const isShownRunning = (a: AgentRun): boolean => a.status === 'running' || a.heldDone === true
 
+// An interrupted run (stopped by the user, or a teammate killed) keeps status 'failed' for readers
+// but is drawn as stopped, in grey: only an error or a refusal is a red failure.
+const shownStatus = (a: AgentRun): string => (a.status === 'failed' && (a.endReason === 'aborted' || a.endReason === 'killed') ? 'stopped' : a.status)
+
 // The band's title: the flow's name; with no flow, "Claude · 2 agents" while any run, then
 // "Claude · 2 done · 1:05" while the ended ones are held; '' means no band at all.
 const bandTitle = (f: Flow | null, list: AgentRun[], at: number): string => {
@@ -1302,7 +1311,8 @@ const ctxOf = (a: AgentRun): number => (a.contextMax ? Math.min(100, Math.round(
 const cardStats = (a: AgentRun, at: number): { right: string; dim: string } => {
   const time = fmtTime(elapsed(a, at))
   const s = tr()
-  const when = a.status === 'done' ? `${s.took} ${time}` : a.status === 'failed' ? `${s.failedAfter} ${time}` : time
+  const status = shownStatus(a)
+  const when = status === 'done' ? `${s.took} ${time}` : status === 'failed' ? `${s.failedAfter} ${time}` : status === 'stopped' ? `${s.stoppedAfter} ${time}` : time
   const right = a.stepTotal ? `${a.stepDone ?? 0}/${a.stepTotal} · ${when}` : when
   const dim = a.tokens > 0 ? `ctx ${ctxOf(a)}%${costPart(a.costUsd)}` : `ctx —${showCost ? ' · —' : ''}`
   return { right, dim }
@@ -1325,7 +1335,7 @@ const agentSvg = (W: number, a: AgentRun, at: number): string => {
   const textW = W - CARD_CRAB_W - MARK_W - 6
   const meta = [a.effort ? `${modelName(a.model)} · ${a.effort}` : modelName(a.model)]
   if (a.round > 1) meta.push(`${s.round} ${a.round}`)
-  if (a.status === 'failed') meta.push(s.failed)
+  if (a.status === 'failed') meta.push(shownStatus(a) === 'stopped' ? s.stopped : s.failed)
   if (failedHistory(a)) meta.push(failedHistory(a))
   const barW = textW
   const { right, dim } = cardStats(a, at)
@@ -1367,7 +1377,8 @@ const needRow = (n: SessionNeed): Flagged => ({ description: 'Claude', type: '',
 
 const agentAlt = (a: AgentRun): string => {
   const s = tr()
-  const status = a.status === 'running' ? s.isRunning : a.status === 'failed' ? s.isFailed : s.isFinished
+  const shown = shownStatus(a)
+  const status = shown === 'running' ? s.isRunning : shown === 'failed' ? s.isFailed : shown === 'stopped' ? s.stopped : s.isFinished
   const flag = needsAttention(a) ? `, ${flagOf(a)}${a.blocked ? `: ${a.blocked}` : ''}` : ''
   return `${a.description}: ${modelName(a.model)}, ${status}${flag}`
 }
@@ -1400,8 +1411,8 @@ ${statusMark(W - 8, 16, 'planned', color)}
 const compactIcons = (W: number, list: AgentRun[], planned: Planned[], isLooping: (a: AgentRun) => boolean) => {
   const icons = [
     // Newest first, as in the full pane: a narrow cut keeps the three that loop.
-    ...list.filter(isShownRunning).reverse().map(a => ({ k: costumeOf(a), c: colorOf(tierOf(a.type)), s: a.status, dim: false, id: a.id, run: isLooping(a) })),
-    ...list.filter(a => !isShownRunning(a)).map(a => ({ k: costumeOf(a), c: colorOf(tierOf(a.type)), s: a.status, dim: false, id: a.id, run: false })),
+    ...list.filter(isShownRunning).reverse().map(a => ({ k: costumeOf(a), c: colorOf(tierOf(a.type)), s: shownStatus(a), dim: false, id: a.id, run: isLooping(a) })),
+    ...list.filter(a => !isShownRunning(a)).map(a => ({ k: costumeOf(a), c: colorOf(tierOf(a.type)), s: shownStatus(a), dim: false, id: a.id, run: false })),
     ...planned.map(p => ({ k: p.tier in TIER_COLOR ? p.tier : 'other', c: colorOf(p.tier), s: 'planned', dim: true, id: '', run: false })),
   ]
   const shown = icons.slice(0, Math.max(1, Math.floor((W - 150) / 36)))
@@ -1419,7 +1430,7 @@ const compactIconsSvg = (shown: ReturnType<typeof compactIcons>['shown']): strin
           .map(
             (ic, i) =>
               crab(i * 36, 0, ic.k, ic.dim, ic.run, SMALL_CRAB_SCALE, ic.c) +
-              (ic.s === 'running' ? platter(i * 36 + 32, 5.5, 3.94, ic.c, ic.id, ic.run) : ic.s === 'failed' ? statusMark(i * 36 + 30, 5, 'failed', '') : ''),
+              (ic.s === 'running' ? platter(i * 36 + 32, 5.5, 3.94, ic.c, ic.id, ic.run) : ic.s === 'failed' || ic.s === 'stopped' ? statusMark(i * 36 + 30, 5, ic.s, '') : ''),
           )
           .join(''),
     ),
@@ -1572,20 +1583,20 @@ async function endGoneTeammates($: EngineInterface): Promise<void> {
   const loose = (await read($, agents)).filter(a => a.status === 'running' && a.teammateId)
   if (!loose.length) return
   const roster = await $.agent.list()
-  const ended = new Map<string, 'done' | 'failed'>()
+  const ended = new Map<string, Pick<AgentRun, 'status' | 'endReason'>>()
   for (const a of loose) {
     const info = roster.find(i => i.teammateId === a.teammateId)
     // shortcut: an idle teammate woken again by a message stays ended; reopen it here if that matters.
-    if (!info || info.status === 'idle' || info.status === 'completed') ended.set(a.id, 'done')
-    else if (info.status === 'failed' || info.status === 'killed') ended.set(a.id, 'failed')
+    if (!info || info.status === 'idle' || info.status === 'completed') ended.set(a.id, { status: 'done', endReason: undefined })
+    else if (info.status === 'failed' || info.status === 'killed') ended.set(a.id, { status: 'failed', endReason: info.status === 'killed' ? 'killed' : undefined })
   }
   if (!ended.size) return
   const at = await $.clock.now()
   const after = await update($, agents, list =>
     list.map((a): AgentRun => {
-      const status = a.status === 'running' ? ended.get(a.id) : undefined
+      const end = a.status === 'running' ? ended.get(a.id) : undefined
       // Held in Running with its pose until the user's next prompt, as a turn.complete would.
-      return status ? { ...a, status, endedAt: at, blocked: undefined, heldDone: true } : a
+      return end ? { ...a, ...end, endedAt: at, blocked: undefined, heldDone: true } : a
     }),
   )
   await updateRealFlow($, f => withRunning(f, after))
@@ -1805,7 +1816,7 @@ const ctxBar = (pct: number, width: number): string => {
   return '█'.repeat(filled) + '░'.repeat(Math.max(0, width - filled))
 }
 
-const STATUS_GLYPH: Record<string, string> = { done: '✓', failed: '✗', planned: '◷' }
+const STATUS_GLYPH: Record<string, string> = { done: '✓', failed: '✗', stopped: '■', planned: '◷' }
 // A running mark turns clockwise a half on each of the clock's ticks, a second or a minute
 // apart; the i-th row runs i steps ahead. Halves, so no frame is the planned glyph.
 const glyphOf = (status: string, at: number, i = 0): string =>
@@ -2265,6 +2276,7 @@ export const register: Register = (on, options) => {
               effort: typeof e.effort === 'string' ? e.effort : a.effort,
               status: 'running' as const,
               endedAt: undefined,
+              endReason: undefined,
               contextTokens:
                 (usage.input_tokens || 0) +
                 (usage.cache_read_input_tokens || 0) +
@@ -2302,6 +2314,7 @@ export const register: Register = (on, options) => {
           const ended: AgentRun = {
             ...a,
             status: e.reason === 'answer' ? ('done' as const) : ('failed' as const),
+            endReason: e.reason === 'answer' ? undefined : e.isAborted ? 'aborted' : e.reason,
             endedAt: at,
             // An ended worker can no longer take an answer.
             blocked: undefined,
@@ -2405,7 +2418,8 @@ export const register: Register = (on, options) => {
         </Text>
       )
       const needLine = asked && <Svg key="need" source={flagSvg(W, needRow(asked))} alt={`Claude: ${s.needsInput}: ${asked.text}`} width={W} height={20} />
-      const statusWord = (status: string) => (status === 'running' ? s.isRunning : status === 'failed' ? s.isFailed : status === 'planned' ? s.isPlanned : s.isFinished)
+      const statusWord = (status: string) =>
+        status === 'running' ? s.isRunning : status === 'failed' ? s.isFailed : status === 'stopped' ? s.stopped : status === 'planned' ? s.isPlanned : s.isFinished
       // The most recent running agents loop, then the most recent background tasks; the rest hold.
       // Agents first: a long-lived server, or a task reconcile found (started "now"), is not work.
       const recent = <T extends { startedAt: number }>(xs: T[]) => [...xs].sort((x, y) => y.startedAt - x.startedAt)
@@ -2418,12 +2432,12 @@ export const register: Register = (on, options) => {
       const card = (a: AgentRun) => {
         const cardH = agentHeight(a)
         const isLooping = looping.has(a)
-        const mark = a.status === 'running' && !isLooping ? 'held' : a.status
+        const mark = a.status === 'running' && !isLooping ? 'held' : shownStatus(a)
         return (
           <Box key={a.id} flexDirection="row">
             {drawing(`crab-${a.id}`, isLooping, { source: crabColumnSvg(a, cardH, isLooping), alt: s.agent, width: CARD_CRAB_W, height: cardH })}
             <Svg source={agentSvg(W, a, at)} alt={agentAlt(a)} width={W - CARD_CRAB_W - MARK_W} height={cardH} />
-            {drawing(`mark-${a.id}`, isLooping, { source: markColumnSvg(cardH, 16, mark, colorOf(tierOf(a.type)), a.id), alt: statusWord(a.status), width: MARK_W, height: cardH })}
+            {drawing(`mark-${a.id}`, isLooping, { source: markColumnSvg(cardH, 16, mark, colorOf(tierOf(a.type)), a.id), alt: statusWord(shownStatus(a)), width: MARK_W, height: cardH })}
           </Box>
         )
       }
@@ -2539,7 +2553,7 @@ export const register: Register = (on, options) => {
               {a.description || a.type}
             </Text>
             {needsAttention(a) ? flagText(a) : null}
-            <Text color={a.status === 'failed' ? 'red' : a.status === 'done' ? 'green' : color}>{glyphOf(a.status, at, i)}</Text>
+            <Text color={shownStatus(a) === 'stopped' ? 'gray' : a.status === 'failed' ? 'red' : a.status === 'done' ? 'green' : color}>{glyphOf(shownStatus(a), at, i)}</Text>
           </Box>
           {a.blocked ? <Text wrap="truncate-end">{`  ↳ ${a.blocked}`}</Text> : null}
           <Text dimColor wrap="truncate-end">
@@ -2602,8 +2616,8 @@ export const register: Register = (on, options) => {
           <Box flexDirection="column">
             <Text wrap="truncate-end">
               {[...running, ...finished].map((a, i) => (
-                <Text key={a.id} color={colorOf(tierOf(a.type))}>
-                  {glyphOf(a.status, at, i)}{' '}
+                <Text key={a.id} color={shownStatus(a) === 'stopped' ? 'gray' : colorOf(tierOf(a.type))}>
+                  {glyphOf(shownStatus(a), at, i)}{' '}
                 </Text>
               ))}
               {planned.map(pl => (

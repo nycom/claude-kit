@@ -64,6 +64,9 @@ export type AgentRun = {
   blocked?: string
   /** An ended run held in Running, with its done or failed pose, until the user's next prompt. */
   heldDone?: boolean
+  /** Why a failed run ended: the host's turn.complete reason (`aborted`, `error` or `refusal`), or `killed`
+   *  for a teammate the roster reports killed. Set only with status `failed`; `aborted` and `killed` are drawn as stopped. */
+  endReason?: string
 }
 
 /** Background work that is not a subagent: shells and monitors run, crons and wakeups wait. */
