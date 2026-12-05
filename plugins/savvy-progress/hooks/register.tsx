@@ -6,7 +6,9 @@ import type { ControlProps } from './controls'
 import { DEMO_LENGTH, DEMO_PREFIX, DEMO_QUESTIONS, demoFrame } from './demo'
 import type { DemoStyle } from './demo'
 import type { MarkProps } from './mark'
-import { autoFlow, blank, briefFor, isSavvy, parseStages, PHASES, plannedOf, raised, stageEntries, stageIgnored, STEP_TOOL, withRunning } from './stages'
+import { fileFlow, fileTitle, globPath, globToRegExp, parseChecklist, parseStatusWords, slashed } from './watch'
+import type { Parsed } from './watch'
+import { autoFlow, blank, briefFor, isSavvy, MAX_AFTER, MAX_TASKS, MAX_TITLE, parseStages, PHASES, plannedOf, raised, stageEntries, stageIgnored, STEP_TOOL, withRunning } from './stages'
 import type { Planned } from './stages'
 export { briefFor, isSavvy }
 import { clip, norm, oneLine, str, STRINGS } from './strings'
@@ -41,11 +43,6 @@ const LOOPS = 3
 const TOOL = 'mcp__savvy-progress__progress'
 const PANE = 'savvy-agents'
 const TIERS: readonly string[] = ['fable', 'heavy', 'careful', 'medium', 'light']
-// The tools' schemas are advice to the model, not a check: what a call may ask
-// the band and the panel to draw is bounded here.
-const MAX_TASKS = 200
-const MAX_AFTER = 20
-const MAX_TITLE = 120
 // A task's own model or effort.
 const MAX_LABEL = 40
 const ACCENT = '#8f8cf4'
@@ -457,49 +454,14 @@ const DEFAULT_STAGES = ['implement=delegate', 'review=review', 'fix=review', 'va
 // Plan files: the option `watch` lists globs of files whose checkboxes, after a main-session Edit or Write,
 // are the flow; with `statusWords` a file with none may be a `key: status` map instead. A relative glob is
 // the session directory's, and matches nothing when the engine gives none.
-type Parsed = { title: string; tasks: { title: string; isDone: boolean }[]; phase?: Phase; isCut?: boolean }
 let watch: string[] = []
 let statusWords = new Map<string, 'done' | 'skip' | Phase>()
-const GLOB_PART: Record<string, string> = { '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]' }
-const globToRegExp = (glob: string): RegExp => {
-  const body = glob.replace(/\*\*\/|\*\*|[*?]|[.+^$|()[\]{}\\]/g, t => GLOB_PART[t] ?? `\\${t}`)
-  return new RegExp(`^${body}$`)
-}
-// Paths and globs are matched with '/' separators; a drive letter or a leading separator makes one absolute.
-const slashed = (p: string): string => p.replace(/\\/g, '/')
-const globPath = (glob: string, cwd: string): string => {
-  const g = slashed(glob)
-  return /^(?:[A-Za-z]:)?\//.test(g) ? g : cwd ? `${slashed(cwd).replace(/\/$/, '')}/${g.replace(/^\.\//, '')}` : ''
-}
 // The first watch entry the path matches, -1 for none: earlier entries outrank later ones.
 const watchRank = (path: string, cwd: string): number =>
   watch.findIndex(g => {
     const p = globPath(g, cwd)
     return !!p && globToRegExp(p).test(path)
   })
-const fileTitle = (text: string, path: string): string => clip(oneLine(/^# (.+)$/m.exec(text)?.[1]) || path.split('/').pop() || path, MAX_TITLE)
-
-const BOX = /^(\s*)[-*+] \[( |x|X)\] (.+)$/
-// Boxes at the shallowest indent are the tasks; deeper ones are their detail.
-const parseChecklist = (text: string, path: string): Parsed | null => {
-  const boxes = text.split(/\r?\n/).map(l => BOX.exec(l)).filter((m): m is RegExpExecArray => m !== null)
-  const indent = Math.min(...boxes.map(m => m[1]?.length ?? 0))
-  const all = boxes
-    .filter(m => m[1]?.length === indent)
-    .map(m => ({ title: clip(oneLine(m[3]), MAX_TITLE), isDone: m[2] !== ' ' }))
-    .filter(t => t.title)
-  const tasks = all.slice(0, MAX_TASKS)
-  return tasks.length ? { title: fileTitle(text, path), tasks, isCut: all.length > MAX_TASKS } : null
-}
-
-const parseStatusWords = (list: readonly string[]): Map<string, 'done' | 'skip' | Phase> => {
-  const words = new Map<string, 'done' | 'skip' | Phase>()
-  for (const raw of list) {
-    const [word = '', to = '', ...rest] = String(raw).toLowerCase().split('=').map(p => p.trim())
-    if (/^[\w-]+$/.test(word) && !rest.length && (to === 'done' || to === 'skip' || PHASES.includes(to as Phase))) words.set(word, to as 'done' | 'skip' | Phase)
-  }
-  return words
-}
 // A block (one parent, one indent) of `key: word` lines is a status map when one of its words is configured:
 // each entry is a task, done or left out as its word maps; the phase is the furthest one a task not done maps to.
 const ENTRY = /^(\s*)([\w.-]+):\s*([\w-]+)\s*(#.*)?$/
@@ -531,30 +493,6 @@ const parseStatusMap = (text: string, path: string): Parsed | null => {
   return tasks.length ? { title: fileTitle(text, path), tasks: tasks.slice(0, MAX_TASKS), phase, isCut: tasks.length > MAX_TASKS } : null
 }
 
-// A read of the same file carries its flow on: done never drops, the phase only moves forward until the file
-// is finished, and a new unchecked task reopens it. Another file's read starts afresh.
-const fileFlow = (prev: Flow | null, parsed: Parsed, path: string): Flow => {
-  const same = prev?.source === path ? prev : null
-  const checked = parsed.tasks.filter(t => t.isDone).map(t => norm(t.title))
-  const total = parsed.tasks.length
-  const doneTitles = [...new Set([...(same?.doneTitles ?? []), ...checked])]
-  const done = Math.min(total, Math.max(same?.done ?? 0, checked.length))
-  const isFinished = checked.length === total && !parsed.isCut
-  const found: Phase = isFinished ? 'close' : (parsed.phase ?? (done ? 'delegate' : 'plan'))
-  const was = same && !same.isFinished ? same.phase : 'plan'
-  return {
-    ...blank(),
-    ...same,
-    title: parsed.title,
-    total,
-    done,
-    phase: PHASES.indexOf(was) > PHASES.indexOf(found) ? was : found,
-    isFinished,
-    tasks: parsed.tasks.map(t => ({ title: t.title, tier: '', after: [] })),
-    source: path,
-    ...(doneTitles.length ? { doneTitles } : {}),
-  }
-}
 // A flow reported through `progress` (no source) wins until it is finished; another file takes over a file
 // flow only once that one is finished or came from a later watch entry.
 const isTakenBy = (prev: Flow | null, path: string, rank: number, cwd: string): boolean =>

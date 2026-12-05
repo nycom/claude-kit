@@ -144,3 +144,9 @@ export const plannedOf = (f: Flow | null, list: AgentRun[]): Planned[] => {
   const started = new Set([...(f.doneTitles ?? []), ...list.map(a => titleOf(tasks.map(t => t.title), a.description))])
   return tasks.map((t, i) => ({ ...t, n: i + 1 })).filter(t => !started.has(norm(t.title)))
 }
+
+// The tools' schemas are advice to the model, not a check: what a call may ask
+// the band and the panel to draw is bounded here.
+export const MAX_TASKS = 200
+export const MAX_AFTER = 20
+export const MAX_TITLE = 120
