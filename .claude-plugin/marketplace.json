@@ -1,7 +1,7 @@
 {
   "name": "claude-kit",
-  "owner": { "name": "johnnyvizz", "url": "https://github.com/johnnyvizz" },
-  "metadata": { "description": "johnnyvizz's public Claude Code skills and mods." },
+  "owner": { "name": "nycom", "url": "https://github.com/nycom" },
+  "metadata": { "description": "nycom's public Claude Code skills and mods." },
   "plugins": [
     {
       "name": "savvy-flow",
