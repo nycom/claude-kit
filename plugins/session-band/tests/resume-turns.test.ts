@@ -25,6 +25,25 @@ test('a resumed session numbers its turns after the resumed ones, as its cost co
   expect(drawn).toContain('"3"')
 })
 
+// The host's count can run ahead of the turns (an interrupted prompt, a local slash command):
+// it seeds the first turn of a resumed session only, and later turns count here.
+test('a resumed session takes its first number from the host and counts on from there', async ($, on) => {
+  const { host } = setup(on)
+  await start($)
+
+  host.turns = 4
+  await turnStart($)
+  await turnComplete($)
+  expect(await bandText($)).toContain('"4"')
+
+  host.turns = 7
+  await turnStart($)
+  await turnComplete($)
+  const drawn = await bandText($)
+  expect(drawn).toContain('"5"')
+  expect(drawn).not.toContain('"7"')
+})
+
 test('a fresh session starts at turn 1 with the cost from zero', async ($, on) => {
   const { host } = setup(on)
   await start($)
@@ -38,6 +57,23 @@ test('a fresh session starts at turn 1 with the cost from zero', async ($, on) =
   expect(drawn).toContain('"1"')
   expect(drawn).not.toContain('"2"')
   expect(drawn).toContain('$0.20')
+})
+
+test('a fresh session counts its own turns when the host count runs ahead', async ($, on) => {
+  const { host } = setup(on)
+  await start($)
+
+  host.turns = 1
+  await turnStart($)
+  await turnComplete($)
+  // An interrupted prompt and a local slash command add to the host's count, not to the turns.
+  host.turns = 3
+  await turnStart($)
+  await turnComplete($)
+
+  const drawn = await bandText($)
+  expect(drawn).toContain('"2"')
+  expect(drawn).not.toContain('"3"')
 })
 
 test('a host that cannot count the prompts leaves the turn count local', async ($, on) => {

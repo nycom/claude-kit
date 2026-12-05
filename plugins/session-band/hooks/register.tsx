@@ -385,9 +385,11 @@ export const register: Register = on => {
     if (e.agentId !== undefined) return next(e)
 
     const total = (await $.session.usage()).cost?.usd ?? 0
-    // The host's count of the session's prompts, this one included. A resumed session's
-    // count keeps its history, as the cost does; a host that cannot say leaves the local count.
-    const hostTurns = await $.session.turns().catch(() => 0)
+    // The host's count of the session's prompts, this one included, numbers the first turn: a resumed
+    // session's count keeps its history, as the cost does. Later turns count here, as the host's count
+    // also holds interrupted prompts and local slash commands. A host that cannot say leaves the local count.
+    const isFirstTurn = (await read($, stats)).turn === 0
+    const hostTurns = isFirstTurn ? await $.session.turns().catch(() => 0) : 0
     await update($, stats, s => ({ ...s, turn: Math.max(s.turn + 1, hostTurns), costAtStart: total, total }))
     await update($, isBusy, () => true)
     if (compactWindow === undefined) await refreshWindow($)
