@@ -2,10 +2,21 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, HookFailure, Register, RenderElement } from 'claude-code'
 
 import type { AgentRun, BackgroundTask, Flow, Palette, Panel, Phase, PlannedTask, SessionNeed } from '../types'
+import { GONE, isClipOf, isFinal, isTime, startedTask, statusOf } from './background'
 import type { ControlProps } from './controls'
 import { DEMO_LENGTH, DEMO_PREFIX, DEMO_QUESTIONS, demoFrame } from './demo'
 import type { DemoStyle } from './demo'
 import type { MarkProps } from './mark'
+import { costOf, modelName, modelOf, windowFor, withModel } from './pricing'
+import type { Compaction, Usage } from './pricing'
+import { autoFlow, blank, briefFor, isSavvy, MAX_AFTER, MAX_TASKS, MAX_TITLE, parseStages, PHASES, plannedOf, raised, stageEntries, stageIgnored, STEP_TOOL, withRunning } from './stages'
+import type { Planned } from './stages'
+import { clip, norm, oneLine, str, STRINGS } from './strings'
+import type { Lang } from './strings'
+import { fileFlow, fileTitle, globPath, globToRegExp, parseChecklist, parseStatusWords, slashed } from './watch'
+import type { Parsed } from './watch'
+// The tests import these from here, as before the split.
+export { briefFor, isSavvy, modelOf, windowFor }
 
 const flow = atom({ plugin: 'savvy-progress', key: 'flow' } as const, null)
 const agents = atom({ plugin: 'savvy-progress', key: 'agents' } as const, [])
@@ -31,27 +42,9 @@ const contract = atom({ plugin: 'savvy-progress', key: 'contract' } as const, CO
 const LOOPS = 3
 
 const TOOL = 'mcp__savvy-progress__progress'
-const STEP_TOOL = 'mcp__savvy-progress__step'
-// Added to the end of each savvy worker's brief. Their system prompt words step
-// reporting as a condition ("if the step tool appears among your tools") and they
-// skip it even with the tool listed; the same request in the brief is followed.
-const STEP_BRIEF = `
-
-Progress reporting: before any other work, call \`${STEP_TOOL}\` with \`total\` (your plan in 3-8 steps) and \`done: 0\`; call it again with \`done\` and a few-word \`note\` as each step finishes. When the task is done, make one last call right before your final report with \`done\` equal to \`total\`; if you stop blocked or partially done, leave \`done\` where it is. It only draws a progress bar. When an attempt fails, call it with failed: true, reason (one sentence) and error (the exact error line).`
-// stepBrief 'flow': the brief for any other type whose label names a planned task. Conditional, since a type
-// with a `tools:` list cannot call the step tool; and a result it was asked for (findings, a red gate) is not a failure.
-const STEP_BRIEF_ANY = `
-
-Progress reporting (optional): if \`${STEP_TOOL}\` is in your tool list, call it before other work with \`total\` (your plan in 3-8 steps) and \`done: 0\`, then again with \`done\` and a few-word \`note\` as each step finishes; it only draws a progress bar. If it is not in your tool list, ignore this paragraph and do not mention it. Use \`failed: true\` (with \`reason\` and \`error\`) only when your own attempt at the task failed and you could not complete it. A result you were asked to produce (review findings, a gate you were told to run that came back red, a failing test you were told to report) is not a failure: put it in your answer.`
 const PANE = 'savvy-agents'
-const PHASES: readonly Phase[] = ['plan', 'design', 'delegate', 'review', 'close']
 const TIERS: readonly string[] = ['fable', 'heavy', 'careful', 'medium', 'light']
-// The tools' schemas are advice to the model, not a check: what a call may ask
-// the band and the panel to draw is bounded here.
-const MAX_TASKS = 200
-const MAX_AFTER = 20
-const MAX_TITLE = 120
-// A task's own model or effort.
+// A task's own model or effort: a bound like the task limits in stages.ts.
 const MAX_LABEL = 40
 const ACCENT = '#8f8cf4'
 const DONE = '#5fbf8f'
@@ -187,117 +180,6 @@ async function loadTheme($: EngineInterface): Promise<void> {
 // Language: the `language` option, else Claude Code's `language` setting, else the
 // process locale; English when nothing says Russian.
 
-type Lang = 'en' | 'ru'
-
-const STRINGS = {
-  en: {
-    pane: 'Agents',
-    cost: 'Cost',
-    tokens: 'Tokens',
-    time: 'Time',
-    running: 'Running',
-    finished: 'Ended',
-    planned: 'Planned',
-    empty: 'No subagents yet.',
-    round: 'round',
-    failed: 'error',
-    after: 'after',
-    tokensWord: 'tokens',
-    agentsCount: 'agents',
-    isRunning: 'running',
-    isFinished: 'finished',
-    isPlanned: 'planned',
-    opened: 'Agents panel opened.',
-    demoStarted: (s: number, hasX: boolean) => `Demo started: ${s} seconds. Stop it with /agents-info demo stop${hasX ? " or the band's ✕" : ''}.`,
-    demoStopped: 'Demo stopped; the panel is back to what it showed before.',
-    demoIdle: 'No demo is running.',
-    demoBusy: 'Agents are running; run the demo again once they end.',
-    demoFinished: 'Demo flow finished',
-    closed: 'Agents panel closed.',
-    done: 'Done',
-    plan: 'Plan',
-    design: 'Design',
-    tasks: 'Tasks',
-    review: 'Review',
-    busy: 'running',
-    doneWord: 'done',
-    took: 'took',
-    failedAfter: 'failed after',
-    isFailed: 'failed',
-    stopped: 'stopped',
-    stoppedAfter: 'stopped after',
-    needsInput: 'Needs input',
-    failedFlag: 'Failed',
-    agent: 'agent',
-    toastInput: 'needs input',
-    toastFailed: (n: number) => `failed ${n} times`,
-    chip: (n: number) => `⚠ ${n} ${n === 1 ? 'needs' : 'need'} attention`,
-    background: 'Background',
-    nextIn: (t: string) => `next in ${t}`,
-    due: 'due',
-    moreRunning: (n: number) => `+${n} more running`,
-    morePlanned: (n: number) => `+${n} more planned`,
-    moreEnded: (n: number) => `+${n} more ended`,
-    stopFailed: (what: string, err: string) => `could not stop ${clip(what, 60)}: ${err}`,
-    bootFailed: (err: string) => `savvy-progress did not finish starting: ${clip(err, 120)}. Its progress and step tools or /agents-info may be missing; it tries again with the next prompt.`,
-    nextGate: 'next gate',
-    kinds: { shell: 'shell', monitor: 'monitor', cron: 'scheduled', wakeup: 'loop wakeup' },
-  },
-  ru: {
-    pane: 'Агенты',
-    cost: 'Стоимость',
-    tokens: 'Токены',
-    time: 'Время',
-    running: 'Работают',
-    finished: 'Закончили',
-    planned: 'Запланированы',
-    empty: 'Субагентов пока нет.',
-    round: 'раунд',
-    failed: 'ошибка',
-    after: 'после',
-    tokensWord: 'токенов',
-    agentsCount: 'агентов',
-    isRunning: 'работает',
-    isFinished: 'завершён',
-    isPlanned: 'запланирована',
-    opened: 'Панель агентов открыта.',
-    demoStarted: (s: number, hasX: boolean) => `Демо запущено: ${s} секунд. Остановить: /agents-info demo stop${hasX ? ' или ✕ на полосе' : ''}.`,
-    demoStopped: 'Демо остановлено; панель вернулась к прежнему виду.',
-    demoIdle: 'Демо не запущено.',
-    demoBusy: 'Агенты работают; запустите демо, когда они закончат.',
-    demoFinished: 'Демо-поток завершён',
-    closed: 'Панель агентов закрыта.',
-    done: 'Готово',
-    plan: 'План',
-    design: 'Дизайн',
-    tasks: 'Задачи',
-    review: 'Ревью',
-    busy: 'в работе',
-    doneWord: 'готово',
-    took: 'заняло',
-    failedAfter: 'ошибка через',
-    isFailed: 'с ошибкой',
-    stopped: 'остановлен',
-    stoppedAfter: 'остановлен через',
-    needsInput: 'Нужен ответ',
-    failedFlag: 'Неудач',
-    agent: 'агент',
-    toastInput: 'нужен ответ',
-    toastFailed: (n: number) => `неудач: ${n}`,
-    chip: (n: number) => `⚠ ${n} ${n === 1 ? 'требует' : 'требуют'} внимания`,
-    background: 'Фоновые',
-    nextIn: (t: string) => `через ${t}`,
-    due: 'пора',
-    moreRunning: (n: number) => `+${n} ещё работают`,
-    morePlanned: (n: number) => `+${n} ещё запланированы`,
-    moreEnded: (n: number) => `+${n} ещё закончили`,
-    stopFailed: (what: string, err: string) => `не удалось остановить ${clip(what, 60)}: ${err}`,
-    bootFailed: (err: string) => `savvy-progress не запустился до конца: ${clip(err, 120)}. Инструментов progress и step или /agents-info может не быть; новая попытка — со следующим запросом.`,
-    nextGate: 'следующий шаг',
-    kinds: { shell: 'команда', monitor: 'монитор', cron: 'по расписанию', wakeup: 'пробуждение цикла' },
-  },
-} as const
-
 // Module scope is fine here: boot sets it again on every load and session.
 let lang: Lang = 'en'
 // The option showCost: false leaves the estimate out of what savvy draws (the cost is still tracked).
@@ -318,16 +200,6 @@ async function detectLang($: EngineInterface, option: unknown): Promise<Lang> {
   const locale = (await $.env.get('LC_ALL')) || (await $.env.get('LC_MESSAGES')) || (await $.env.get('LANG'))
   return isRussian(locale) ? 'ru' : 'en'
 }
-
-const blank = (): Flow => ({
-  title: 'savvy-flow',
-  total: 0,
-  done: 0,
-  running: 0,
-  phase: 'plan',
-  isFinished: false,
-  tasks: [],
-})
 
 // A call with no title carries on the flow it finds, finished or not: the delegate skill's close
 // (`done`, then `finished`) lands on a flow the agent labels already finished.
@@ -403,8 +275,6 @@ const FONT = "-apple-system,BlinkMacSystemFont,'SF Pro Text','Segoe UI',sans-ser
 
 const xml = (s: string): string =>
   s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] ?? c)
-
-const clip = (s: string, max: number): string => (s.length > max ? s.slice(0, Math.max(1, max - 1)) + '…' : s)
 
 // CJK, fullwidth forms and emoji advance about 1em; at 0.56em a Chinese title was sized at half its width and the bar drew over it.
 // 中日韩文字、全角标点和 emoji 约占 1em；按 0.56em 算时中文标题宽度被低估近一半，进度条会压到标题上。
@@ -544,76 +414,6 @@ const TIER_MODEL: Record<string, string> = {
   light: 'Opus · low',
 }
 
-// USD per million tokens: input, output, cache read, cache write. The first row that
-// matches a model id wins, so a release sits above its family.
-// The engine reports tokens, not money, so the panel's cost is an estimate. It reports
-// one cache-write count with no split by lifetime; writes are priced at the 1-hour
-// rate (2x input), which is what Claude Code writes on a subscription.
-type Price = [input: number, output: number, cacheRead: number, cacheWrite: number]
-
-const PRICES: [RegExp, Price][] = [
-  [/(fable|mythos)-5-1/, [10, 50, 0.25, 20]],
-  [/fable|mythos/, [10, 50, 1, 20]],
-  [/opus-5-5/, [4, 20, 0.2, 8]],
-  [/opus/, [5, 25, 0.5, 10]],
-  [/sonnet-5-5/, [2, 10, 0.1, 4]],
-  [/sonnet-5/, [2, 10, 0.2, 4]],
-  [/sonnet/, [3, 15, 0.3, 6]],
-  [/haiku-5-5/, [0.1, 0.5, 0.01, 0.2]],
-  [/haiku/, [1, 5, 0.1, 2]],
-]
-
-// Haiku 5.5 is priced by prompt length: a request whose prompt (input, cache reads and
-// cache writes together) is over 100,000 tokens pays these prices instead.
-const HAIKU_LONG_PROMPT = 100_000
-const HAIKU_LONG: Price = [0.5, 2.5, 0.05, 1]
-
-type Usage = {
-  input_tokens: number
-  output_tokens: number
-  cache_read_input_tokens: number
-  cache_creation_input_tokens: number
-}
-
-const priceOf = (model: string, prompt: number): Price => {
-  const id = model.toLowerCase()
-  if (prompt > HAIKU_LONG_PROMPT && /haiku-5-5/.test(id)) return HAIKU_LONG
-  return PRICES.find(([re]) => re.test(id))?.[1] ?? [4, 20, 0.2, 8]
-}
-
-// `isRequest` says the usage is one model request, which is what a prompt-length price
-// is set by; a turn's sum is priced at the model's ordinary prices.
-const costOf = (model: string, u: Usage, isRequest: boolean): number => {
-  const prompt = isRequest ? (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) : 0
-  const [i, o, r, w] = priceOf(model, prompt)
-  return (
-    ((u.input_tokens || 0) * i +
-      (u.output_tokens || 0) * o +
-      (u.cache_read_input_tokens || 0) * r +
-      (u.cache_creation_input_tokens || 0) * w) /
-    1e6
-  )
-}
-
-// Haiku 4.5 and the Claude 3 models have a 200K window; the rest, Haiku 5.5 included, 1M.
-const windowOf = (model: string): number => (/haiku-4|claude-3/i.test(model) ? 200_000 : 1_000_000)
-
-// What a bar measures against, so it reads 100% where auto-compact fires. `b` is the main session's
-// /context breakdown, whose `rawMaxTokens` is already the compaction window for every source and whose
-// threshold sits a fixed buffer below it. It holds for an agent on the main session's model; for another
-// model only an `env` window applies (settings, catalog and experiment windows are per model), so the
-// agent's own window less the same buffer. Anything else: the model's own window, as before.
-type Compaction = { rawMaxTokens: number; autoCompactThreshold?: number; isAutoCompactEnabled: boolean; autocompactSource: string; model?: string }
-const bareModel = (m: string): string => m.replace(/\[[^\]]*\]/g, '').trim().toLowerCase()
-export const windowFor = (model: string, b?: Compaction | null, mainModel?: string): number => {
-  const w = windowOf(model)
-  const t = b?.isAutoCompactEnabled ? b.autoCompactThreshold : undefined
-  if (!b || !t || !b.rawMaxTokens) return w
-  const main = mainModel || b.model
-  if (main && bareModel(main) === bareModel(model)) return t
-  if (b.autocompactSource === 'env') return Math.max(1, Math.min(w, b.rawMaxTokens) - (b.rawMaxTokens - t))
-  return w
-}
 // The host's compaction settings: undefined until read (and again after each main turn, as they may
 // change), null when the host gives none. `mainModel` is the session's model, from the last spawn.
 let compaction: Compaction | null | undefined
@@ -628,56 +428,11 @@ const compactionOf = async ($: EngineInterface): Promise<Compaction | null> => {
   return compaction
 }
 
-// A savvy worker, by its name past one optional `<plugin>:` prefix: the plugin is named
-// `savvy-flow` itself, so `savvy-flow:general-purpose` is not one and `x:savvy-medium` is.
-export const isSavvy = (type: string): boolean => type.replace(/^[^:]*:/, '').startsWith('savvy-')
-
 // `savvy-careful`, or `savvy-flow:savvy-careful` when the agents ship in a plugin.
 const tierOf = (type: string): string => {
   const t = type.replace(/^[^:]*:/, '').replace(/^savvy-/, '').toLowerCase()
   return isSavvy(type) && Object.hasOwn(TIER_COLOR, t) ? t : 'other'
 }
-
-// A model id read for its family, version and long-window suffix, in either order the ids
-// come in: `claude-opus-4-1-20250805` or the older `claude-3-5-sonnet-20241022`, with `-` or
-// `.` between major and minor. A number of more than two digits is a date, never a version.
-export const modelOf = (raw: string): Required<Pick<AgentRun, 'modelFamily' | 'modelVersion'>> & Pick<AgentRun, 'modelLong'> => {
-  const id = (raw ?? '').trim().toLowerCase()
-  const core = id.replace(/\[1m\]/g, '')
-  const family = /fable|mythos|opus|sonnet|haiku/.exec(core)?.[0] ?? ''
-  const m = family
-    ? (new RegExp(`${family}-(\\d{1,2})(?!\\d)(?:[-.](\\d{1,2})(?!\\d))?`).exec(core) ??
-      new RegExp(`(?<![\\d.])(\\d{1,2})(?:[-.](\\d{1,2}))?-${family}`).exec(core))
-    : null
-  const [, major = '', minor] = m ?? []
-  return { modelFamily: family, modelVersion: minor ? `${major}.${minor}` : major, modelLong: core !== id || undefined }
-}
-
-const modelName = (id: string): string => {
-  const { modelFamily: family, modelVersion: version } = modelOf(id)
-  const core = id.trim().toLowerCase().replace(/\[1m\]/g, '')
-  // An exact family word (an alias) or a family then a date reads as the family alone.
-  const isFamilyOnly = !!family && (core === family || new RegExp(`^(?:claude-)?${family}-\\d{8}$`).test(core))
-  if (version || isFamilyOnly) return `${family.charAt(0).toUpperCase()}${family.slice(1)}${version ? ' ' + version : ''}`
-  // Any other id reads as it always has.
-  const m = /(fable|mythos|opus|sonnet|haiku)-(\d+)(?:-(\d{1,2})(?!\d))?/i.exec(id)
-  const [, f = '', major = '', minor] = m ?? []
-  if (!f) return id.replace(/^claude-/, '').replace(/\[.*\]$/, '') || '—'
-  return `${f.charAt(0).toUpperCase()}${f.slice(1).toLowerCase()} ${major}${minor ? '.' + minor : ''}`
-}
-
-// `model` is the id as the engine gave it; the fields beside it are read from it each time it is written.
-// The API reports an id without its `[1m]`, so a prior reading that was long, of the same family
-// and the same version (or none, as for an alias), keeps the run long.
-type ModelReading = Pick<AgentRun, 'modelFamily' | 'modelVersion' | 'modelLong'>
-const withModel = (run: AgentRun, raw: string, ...priors: (ModelReading | undefined)[]): AgentRun => {
-  const got = modelOf(raw)
-  const isSame = (p: ModelReading) => p.modelFamily === got.modelFamily && (p.modelVersion === '' || p.modelVersion === got.modelVersion)
-  const isLong = got.modelLong || priors.some(p => p?.modelLong && isSame(p))
-  return { ...run, model: (raw ?? '').trim(), ...got, modelLong: isLong || undefined }
-}
-
-const norm = (s: string): string => s.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 
 const fmtTokens = (n: number): string =>
   n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : `${Math.round(n)}`
@@ -694,167 +449,20 @@ const fmtTime = (ms: number): string => {
 
 const elapsed = (a: { startedAt: number; endedAt?: number }, at: number): number => (a.endedAt ?? Math.max(at, a.startedAt)) - a.startedAt
 
-type Planned = PlannedTask & { n: number }
-
-// The task an agent description belongs to: it equals the title or starts with it as a whole word.
-// Of several titles that fit, the longest wins, so "kit-pr2 review" is kit-pr2's and not kit's.
-const titleOf = (titles: string[], description: string): string | undefined => {
-  const d = norm(description)
-  return titles.map(norm).filter(t => d === t || d.startsWith(`${t} `)).sort((a, b) => b.length - a.length)[0]
-}
-
-// What a spawn's prompt gets appended: savvy-* workers keep today's rule in every mode; under stepBrief
-// 'flow', a fresh agent whose label names a task of the unfinished flow gets the conditional brief.
-type SpawnLike = { subagentType: string; prompt: string; description: string; resume?: unknown; fork?: boolean; isTeammate?: boolean }
-export const briefFor = (e: SpawnLike, f: Flow | null, mode: unknown): string => {
-  if (e.prompt.includes(STEP_TOOL)) return ''
-  if (isSavvy(e.subagentType)) return STEP_BRIEF
-  if (mode !== 'flow' || e.resume || e.fork || e.isTeammate || !f || f.isFinished || !f.tasks?.length) return ''
-  return titleOf(f.tasks.map(t => t.title), e.description) ? STEP_BRIEF_ANY : ''
-}
-
-// Labels move the bar on their own: "<task> <word> ...". The words come from the `stages` option, entries
-// "word=phase[+done][+finish]": `+done` counts the task done when such an agent answers, `+finish` finishes
-// the flow when an agent whose last word it is answers after every task is done. Only labels that name a
-// planned task move it; a coordinator call still overwrites.
-type Stage = { phase: Phase; isDone: boolean; isFinish: boolean }
-let stages: Record<string, Stage> = {}
-let stageEntries: string[] = []
-let stageIgnored: string[] = []
 // The manifest's default words, for an option that is not a list.
 const DEFAULT_STAGES = ['implement=delegate', 'review=review', 'fix=review', 'validate=review', 'recheck=review', 'merge=close+done', 'docs=close+finish']
-const parseStages = (list: readonly string[]): void => {
-  const table = new Map<string, Stage & { entry: string }>()
-  const ignored: string[] = []
-  for (const raw of list) {
-    const [head = '', ...marks] = String(raw).toLowerCase().split('+').map(m => m.trim())
-    const [w = '', phase = ''] = head.split('=')
-    const word = norm(w)
-    const stage = { phase: phase.trim() as Phase, isDone: marks.includes('done'), isFinish: marks.includes('finish') }
-    if (!word || word.includes(' ') || head.split('=').length !== 2 || !PHASES.includes(stage.phase) || marks.some(m => m !== 'done' && m !== 'finish')) {
-      ignored.push(String(raw))
-      continue
-    }
-    if (table.has(word)) ignored.push(`${table.get(word)?.entry} (replaced by a later "${word}")`)
-    table.set(word, { ...stage, entry: `${word}=${stage.phase}${stage.isDone ? '+done' : ''}${stage.isFinish ? '+finish' : ''}` })
-  }
-  stages = Object.fromEntries([...table].map(([k, { entry: _, ...v }]) => [k, v]))
-  stageEntries = [...table.values()].map(v => v.entry)
-  stageIgnored = ignored
-}
-const stageOf = (titles: string[], description: string): { task: string; word: string } | undefined => {
-  const task = titleOf(titles, description)
-  return task === undefined ? undefined : { task, word: norm(description).slice(task.length).trim().split(' ')[0] ?? '' }
-}
-const isFinishing = (a: AgentRun): boolean => stages[norm(a.description).split(' ').pop() ?? '']?.isFinish === true
-// A configured word that neither ticks nor finishes: such an agent works on its task.
-const isWorkStage = (word: string): boolean => {
-  const stage = stages[word]
-  return !!stage?.phase && !stage.isDone && !stage.isFinish
-}
-
-// `run` is the agent that just spawned or ended. Phase only moves forward; done drops only when work
-// starts again on a ticked task (a merge that was sent back).
-const autoFlow = (f: Flow | null, list: AgentRun[], run: AgentRun | undefined): Flow | null => {
-  if (!f || f.isFinished || !f.tasks?.length || !run) return f
-  const titles = f.tasks.map(t => t.title)
-  if (run.status === 'running') {
-    const at = stageOf(titles, run.description)
-    const phase = stages[at?.word ?? '']?.phase
-    const moved = phase && PHASES.indexOf(phase) > PHASES.indexOf(f.phase) ? { ...f, phase } : f
-    // A file's checked boxes stand.
-    if (f.source || !at || !isWorkStage(at.word) || !f.doneTitles?.includes(at.task)) return moved
-    return { ...moved, done: Math.max(0, f.done - 1), doneTitles: f.doneTitles.filter(t => t !== at.task) }
-  }
-  // A file flow counts its checked boxes only: an agent that ends can neither lift nor finish it.
-  if (f.source) return f
-  // A ticked title stays ticked after its agent leaves the list. A +done agent still listed ticks only
-  // if no work on its task started after it ended.
-  const isRedone = (task: string, since: number) =>
-    list.some(a => {
-      const at = stageOf(titles, a.description)
-      return at?.task === task && isWorkStage(at.word) && a.startedAt > since
-    })
-  const ticked = list.filter(a => {
-    const at = a.status === 'done' ? stageOf(titles, a.description) : undefined
-    return at && stages[at.word]?.isDone && !isRedone(at.task, a.endedAt ?? Infinity)
-  })
-  const merged = new Set([...(f.doneTitles ?? []), ...ticked.map(a => stageOf(titles, a.description)?.task)])
-  const doneTitles = [...merged] as string[]
-  const done = Math.max(f.done, Math.min(f.total, merged.size))
-  const isFinished =
-    done > 0 && done === f.total && isFinishing(run) && run.status === 'done' && !list.some(a => a.status === 'running' && (isFinishing(a) || titleOf(titles, a.description) !== undefined))
-  return done === f.done && doneTitles.length === (f.doneTitles?.length ?? 0) && !isFinished ? f : { ...f, done, ...(doneTitles.length ? { doneTitles } : {}), ...(isFinished ? { isFinished, phase: 'close' as const } : {}) }
-}
-
-// Running savvy workers, read from the agent list. A worker runs in the background by default, so the
-// Agent call returns as it starts: a count kept around that call never saw one running.
-const withRunning = (f: Flow | null, list: AgentRun[]): Flow | null => {
-  if (!f) return f
-  const running = list.filter(a => a.status === 'running' && isSavvy(a.type)).length
-  return running === f.running ? f : { ...f, running }
-}
-
-// A savvy worker raises the band even before a plan is reported, and moves a planning flow on.
-const raised = (f: Flow | null, type: string): Flow | null => {
-  if (!isSavvy(type)) return f
-  const base = f && !f.isFinished ? { ...blank(), ...f } : blank()
-  return base.phase === 'plan' ? { ...base, phase: 'delegate' } : base
-}
-
-const plannedOf = (f: Flow | null, list: AgentRun[]): Planned[] => {
-  if (!f || f.isFinished) return []
-  const tasks = f.tasks ?? []
-  const started = new Set([...(f.doneTitles ?? []), ...list.map(a => titleOf(tasks.map(t => t.title), a.description))])
-  return tasks.map((t, i) => ({ ...t, n: i + 1 })).filter(t => !started.has(norm(t.title)))
-}
 
 // Plan files: the option `watch` lists globs of files whose checkboxes, after a main-session Edit or Write,
 // are the flow; with `statusWords` a file with none may be a `key: status` map instead. A relative glob is
 // the session directory's, and matches nothing when the engine gives none.
-type Parsed = { title: string; tasks: { title: string; isDone: boolean }[]; phase?: Phase; isCut?: boolean }
 let watch: string[] = []
 let statusWords = new Map<string, 'done' | 'skip' | Phase>()
-const GLOB_PART: Record<string, string> = { '**/': '(?:.*/)?', '**': '.*', '*': '[^/]*', '?': '[^/]' }
-const globToRegExp = (glob: string): RegExp => {
-  const body = glob.replace(/\*\*\/|\*\*|[*?]|[.+^$|()[\]{}\\]/g, t => GLOB_PART[t] ?? `\\${t}`)
-  return new RegExp(`^${body}$`)
-}
-// Paths and globs are matched with '/' separators; a drive letter or a leading separator makes one absolute.
-const slashed = (p: string): string => p.replace(/\\/g, '/')
-const globPath = (glob: string, cwd: string): string => {
-  const g = slashed(glob)
-  return /^(?:[A-Za-z]:)?\//.test(g) ? g : cwd ? `${slashed(cwd).replace(/\/$/, '')}/${g.replace(/^\.\//, '')}` : ''
-}
 // The first watch entry the path matches, -1 for none: earlier entries outrank later ones.
 const watchRank = (path: string, cwd: string): number =>
   watch.findIndex(g => {
     const p = globPath(g, cwd)
     return !!p && globToRegExp(p).test(path)
   })
-const fileTitle = (text: string, path: string): string => clip(oneLine(/^# (.+)$/m.exec(text)?.[1]) || path.split('/').pop() || path, MAX_TITLE)
-
-const BOX = /^(\s*)[-*+] \[( |x|X)\] (.+)$/
-// Boxes at the shallowest indent are the tasks; deeper ones are their detail.
-const parseChecklist = (text: string, path: string): Parsed | null => {
-  const boxes = text.split(/\r?\n/).map(l => BOX.exec(l)).filter((m): m is RegExpExecArray => m !== null)
-  const indent = Math.min(...boxes.map(m => m[1]?.length ?? 0))
-  const all = boxes
-    .filter(m => m[1]?.length === indent)
-    .map(m => ({ title: clip(oneLine(m[3]), MAX_TITLE), isDone: m[2] !== ' ' }))
-    .filter(t => t.title)
-  const tasks = all.slice(0, MAX_TASKS)
-  return tasks.length ? { title: fileTitle(text, path), tasks, isCut: all.length > MAX_TASKS } : null
-}
-
-const parseStatusWords = (list: readonly string[]): Map<string, 'done' | 'skip' | Phase> => {
-  const words = new Map<string, 'done' | 'skip' | Phase>()
-  for (const raw of list) {
-    const [word = '', to = '', ...rest] = String(raw).toLowerCase().split('=').map(p => p.trim())
-    if (/^[\w-]+$/.test(word) && !rest.length && (to === 'done' || to === 'skip' || PHASES.includes(to as Phase))) words.set(word, to as 'done' | 'skip' | Phase)
-  }
-  return words
-}
 // A block (one parent, one indent) of `key: word` lines is a status map when one of its words is configured:
 // each entry is a task, done or left out as its word maps; the phase is the furthest one a task not done maps to.
 const ENTRY = /^(\s*)([\w.-]+):\s*([\w-]+)\s*(#.*)?$/
@@ -886,30 +494,6 @@ const parseStatusMap = (text: string, path: string): Parsed | null => {
   return tasks.length ? { title: fileTitle(text, path), tasks: tasks.slice(0, MAX_TASKS), phase, isCut: tasks.length > MAX_TASKS } : null
 }
 
-// A read of the same file carries its flow on: done never drops, the phase only moves forward until the file
-// is finished, and a new unchecked task reopens it. Another file's read starts afresh.
-const fileFlow = (prev: Flow | null, parsed: Parsed, path: string): Flow => {
-  const same = prev?.source === path ? prev : null
-  const checked = parsed.tasks.filter(t => t.isDone).map(t => norm(t.title))
-  const total = parsed.tasks.length
-  const doneTitles = [...new Set([...(same?.doneTitles ?? []), ...checked])]
-  const done = Math.min(total, Math.max(same?.done ?? 0, checked.length))
-  const isFinished = checked.length === total && !parsed.isCut
-  const found: Phase = isFinished ? 'close' : (parsed.phase ?? (done ? 'delegate' : 'plan'))
-  const was = same && !same.isFinished ? same.phase : 'plan'
-  return {
-    ...blank(),
-    ...same,
-    title: parsed.title,
-    total,
-    done,
-    phase: PHASES.indexOf(was) > PHASES.indexOf(found) ? was : found,
-    isFinished,
-    tasks: parsed.tasks.map(t => ({ title: t.title, tier: '', after: [] })),
-    source: path,
-    ...(doneTitles.length ? { doneTitles } : {}),
-  }
-}
 // A flow reported through `progress` (no source) wins until it is finished; another file takes over a file
 // flow only once that one is finished or came from a later watch entry.
 const isTakenBy = (prev: Flow | null, path: string, rank: number, cwd: string): boolean =>
@@ -1605,42 +1189,6 @@ async function endGoneTeammates($: EngineInterface): Promise<void> {
   await retick($)
 }
 
-// A notification's status that ends its task: present, and not one that says it still runs.
-const isFinal = (status: string | undefined): status is string => !!status && !/^(running|pending|in_progress)$/i.test(status)
-
-const str = (v: unknown): string => (typeof v === 'string' ? v : '')
-// A command or description on one line, without the control characters (an ESC from tool
-// output) the engine refuses in a Text or an Svg alt: one of them fails the whole drawing.
-const oneLine = (v: unknown): string =>
-  str(v)
-    .replace(/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim()
-
-// The /status skill's block in a turn's last message: its `STATUS ` line and the first item
-// under LEFT ('' when that is "nothing left" or there is no LEFT); null when there is no block.
-const statusOf = (message: string): { header: string; gate: string } | null => {
-  const lines = message.split('\n')
-  const at = lines.findIndex(l => l.startsWith('STATUS '))
-  if (at < 0) return null
-  const left = lines.findIndex((l, i) => i > at && l.trim() === 'LEFT')
-  // LEFT ends at a blank line or the next all-caps section header.
-  const after = left < 0 ? [] : lines.slice(left + 1)
-  const end = after.findIndex(l => !l.trim() || /^[A-Z][A-Z ]*$/.test(l.trim()))
-  const gate = oneLine(after.slice(0, end < 0 ? undefined : end).find(l => /^\s*1\.\s/.test(l))).replace(/^1\.\s*/, '')
-  return { header: clip(oneLine(lines[at]), 200), gate: /^nothing left\b/i.test(gate) ? '' : clip(gate, 200) }
-}
-
-// The engine clips a cron's prompt to 1000 chars and appends "… [+N chars]": true when
-// `listed` is `prompt`, whole or clipped.
-const isClipOf = (listed: string, prompt: string): boolean => {
-  const kept = listed.replace(/\s*…\s*\[\+\d+ chars\]$/, '')
-  return kept === listed ? listed === prompt : prompt.startsWith(kept)
-}
-
-// An engine time worth counting down to: a positive, finite epoch ms.
-const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
-
 // Each session cron's next run, as CronList reports it (the scheduler's own time, jitter and
 // all), null for a job it lists with no time; empty when the call is refused or fails, so a stop
 // never fails over it. Other mods' tool.call hooks see the call, so a stop makes it only when a
@@ -1656,21 +1204,6 @@ async function cronTimes($: EngineInterface): Promise<Map<string, number | null>
   }
   return times
 }
-
-// What a call started in the background, from its input and its result; null when nothing.
-const startedTask = (e: Record<string, unknown>, r: Record<string, unknown>): Omit<BackgroundTask, 'startedAt'> | null => {
-  if (e.tool === 'Bash' && str(r.backgroundTaskId)) return { id: str(r.backgroundTaskId), kind: 'shell', text: oneLine(e.command), status: 'running' }
-  if (e.tool === 'Monitor' && str(r.taskId)) return { id: str(r.taskId), kind: 'monitor', text: oneLine(e.description) || oneLine(e.command), status: 'running' }
-  if (e.tool === 'CronCreate' && str(r.id))
-    return { id: str(r.id), kind: 'cron', text: oneLine(e.prompt), status: 'scheduled', schedule: oneLine(r.humanSchedule) || oneLine(e.cron), ...(isTime(r.nextFireAt) && { nextAt: r.nextFireAt }) }
-  // scheduledFor 0: the wakeup could not be armed.
-  if (e.tool === 'ScheduleWakeup' && typeof r.scheduledFor === 'number' && r.scheduledFor > 0 && !r.stopped)
-    return { id: `wake:${oneLine(e.prompt)}`, kind: 'wakeup', text: oneLine(e.reason) || oneLine(e.prompt), status: 'scheduled', nextAt: r.scheduledFor }
-  return null
-}
-
-// TaskStop's answer for a task that is no longer running, with its end status when it says one.
-const GONE = /No task found with ID|is not running \(status: (\w+)\)/i
 
 // One press stops it, no confirmation: TaskStop for a shell or a monitor, CronDelete for a
 // cron, ScheduleWakeup's `stop` for a dynamic /loop. An error is toasted and the row stays,
