@@ -126,7 +126,7 @@ test('a failed boot is logged to the debug log, and the next hook tries again', 
   expect(logs.filter(l => String(l.text).includes('boot failed'))).toHaveLength(1)
 })
 
-test('a failed boot is toasted once per load, however many hooks retry it', async ($, on) => {
+test('a failed boot is toasted once, however many hooks retry it, and again after a boot that worked', async ($, on) => {
   mock.clock(on)
   mock.env(on, { HOME: '/home/k' })
   const toasts: string[] = []
@@ -143,6 +143,7 @@ test('a failed boot is toasted once per load, however many hooks retry it', asyn
     return { value: { tool: e.name } }
   })
   on('command.register', (_$, e) => ({ value: { command: e.name } }))
+  on('session.start', (_$, e) => ({ cwd: e.cwd }))
   on('prompt.submit', (_$, e) => ({ text: e.text }))
   await submit($)
   await submit($)
@@ -153,6 +154,11 @@ test('a failed boot is toasted once per load, however many hooks retry it', asyn
   isDown = false
   await submit($)
   expect(toasts).toHaveLength(1)
+  // A cleared session boots afresh: a new failure after a boot that worked is news.
+  isDown = true
+  await $.session.start({ cwd: '/w', source: 'clear' } as never).catch(() => undefined)
+  await submit($)
+  expect(toasts).toHaveLength(2)
 })
 
 test('a boot that works logs and toasts nothing', async ($, on) => {
