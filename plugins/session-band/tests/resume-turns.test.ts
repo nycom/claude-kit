@@ -80,10 +80,12 @@ test('a fresh session counts its own turns when the host count runs ahead', asyn
 test('a host that cannot count the prompts leaves the turn count local', async ($, on) => {
   const { host } = setup(on)
   host.isTurnsDown = true
+  host.usd = 0.3
   await start($)
 
   await turnStart($)
   await turnComplete($)
+  expect(await bandText($)).toContain('"1"')
   await turnStart($)
   await turnComplete($)
 
