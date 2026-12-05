@@ -28,7 +28,7 @@
       "name": "filetree",
       "source": {
         "source": "url",
-        "url": "https://github.com/data-goblin/claude-code-filetree.git",
+        "url": "https://github.com/nycom/claude-code-filetree.git",
         "ref": "v0.8.5"
       },
       "description": "Mod: IDE-style file tree that shows what Claude is doing and where in files.",

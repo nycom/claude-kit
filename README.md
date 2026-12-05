@@ -8,7 +8,7 @@ My public skills and mods for [Claude Code](https://claude.com/claude-code), in 
 | [savvy-progress](plugins/savvy-progress) | mod | A progress bar above the prompt and a live agents panel. Made for savvy-flow, shows any subagents. |
 | [session-band](plugins/session-band) | mod | A band above the prompt: turn, speed, cost, prompt cache countdown and context; notifies before the cache expires. |
 | [skins](https://github.com/nycom/claude-skins) | mod | Skins for the transcript: themed tool rows, reply gutters and spinner words; `/skin` swaps them live. |
-| [filetree](https://github.com/data-goblin/claude-code-filetree) | mod | An IDE-style file tree that shows what Claude is doing, and where in files. |
+| [filetree](https://github.com/nycom/claude-code-filetree) | mod | An IDE-style file tree that shows what Claude is doing, and where in files. Fork of [data-goblin/claude-code-filetree](https://github.com/data-goblin/claude-code-filetree). |
 | [cache-tax](https://github.com/nycom/cache-tax) | mod | Keeps the one-hour prompt cache warm during breaks and warns once before a cold send. |
 | [clawpit](https://github.com/nycom/clawpit) | mod | An instrument panel above the prompt and a crew pane beside it, for the desktop app. Installs savvy-progress with it. |
 | [clawpit-gauges](https://github.com/nycom/clawpit#gauges-only) | mod | clawpit's gauges above the prompt, without the Agents pane. |
