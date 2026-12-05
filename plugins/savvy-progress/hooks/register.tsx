@@ -44,7 +44,7 @@ const LOOPS = 3
 const TOOL = 'mcp__savvy-progress__progress'
 const PANE = 'savvy-agents'
 const TIERS: readonly string[] = ['fable', 'heavy', 'careful', 'medium', 'light']
-// A task's own model or effort.
+// A task's own model or effort: a bound like the task limits in stages.ts.
 const MAX_LABEL = 40
 const ACCENT = '#8f8cf4'
 const DONE = '#5fbf8f'
