@@ -2,20 +2,21 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, HookFailure, Register, RenderElement } from 'claude-code'
 
 import type { AgentRun, BackgroundTask, Flow, Palette, Panel, Phase, PlannedTask, SessionNeed } from '../types'
+import { GONE, isClipOf, isFinal, isTime, startedTask, statusOf } from './background'
 import type { ControlProps } from './controls'
 import { DEMO_LENGTH, DEMO_PREFIX, DEMO_QUESTIONS, demoFrame } from './demo'
 import type { DemoStyle } from './demo'
 import type { MarkProps } from './mark'
-import { fileFlow, fileTitle, globPath, globToRegExp, parseChecklist, parseStatusWords, slashed } from './watch'
-import type { Parsed } from './watch'
-import { autoFlow, blank, briefFor, isSavvy, MAX_AFTER, MAX_TASKS, MAX_TITLE, parseStages, PHASES, plannedOf, raised, stageEntries, stageIgnored, STEP_TOOL, withRunning } from './stages'
-import type { Planned } from './stages'
-export { briefFor, isSavvy }
-import { clip, norm, oneLine, str, STRINGS } from './strings'
-import type { Lang } from './strings'
 import { costOf, modelName, modelOf, windowFor, withModel } from './pricing'
 import type { Compaction, Usage } from './pricing'
-export { modelOf, windowFor }
+import { autoFlow, blank, briefFor, isSavvy, MAX_AFTER, MAX_TASKS, MAX_TITLE, parseStages, PHASES, plannedOf, raised, stageEntries, stageIgnored, STEP_TOOL, withRunning } from './stages'
+import type { Planned } from './stages'
+import { clip, norm, oneLine, str, STRINGS } from './strings'
+import type { Lang } from './strings'
+import { fileFlow, fileTitle, globPath, globToRegExp, parseChecklist, parseStatusWords, slashed } from './watch'
+import type { Parsed } from './watch'
+// The tests import these from here, as before the split.
+export { briefFor, isSavvy, modelOf, windowFor }
 
 const flow = atom({ plugin: 'savvy-progress', key: 'flow' } as const, null)
 const agents = atom({ plugin: 'savvy-progress', key: 'agents' } as const, [])
@@ -1188,33 +1189,6 @@ async function endGoneTeammates($: EngineInterface): Promise<void> {
   await retick($)
 }
 
-// A notification's status that ends its task: present, and not one that says it still runs.
-const isFinal = (status: string | undefined): status is string => !!status && !/^(running|pending|in_progress)$/i.test(status)
-
-// The /status skill's block in a turn's last message: its `STATUS ` line and the first item
-// under LEFT ('' when that is "nothing left" or there is no LEFT); null when there is no block.
-const statusOf = (message: string): { header: string; gate: string } | null => {
-  const lines = message.split('\n')
-  const at = lines.findIndex(l => l.startsWith('STATUS '))
-  if (at < 0) return null
-  const left = lines.findIndex((l, i) => i > at && l.trim() === 'LEFT')
-  // LEFT ends at a blank line or the next all-caps section header.
-  const after = left < 0 ? [] : lines.slice(left + 1)
-  const end = after.findIndex(l => !l.trim() || /^[A-Z][A-Z ]*$/.test(l.trim()))
-  const gate = oneLine(after.slice(0, end < 0 ? undefined : end).find(l => /^\s*1\.\s/.test(l))).replace(/^1\.\s*/, '')
-  return { header: clip(oneLine(lines[at]), 200), gate: /^nothing left\b/i.test(gate) ? '' : clip(gate, 200) }
-}
-
-// The engine clips a cron's prompt to 1000 chars and appends "… [+N chars]": true when
-// `listed` is `prompt`, whole or clipped.
-const isClipOf = (listed: string, prompt: string): boolean => {
-  const kept = listed.replace(/\s*…\s*\[\+\d+ chars\]$/, '')
-  return kept === listed ? listed === prompt : prompt.startsWith(kept)
-}
-
-// An engine time worth counting down to: a positive, finite epoch ms.
-const isTime = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0
-
 // Each session cron's next run, as CronList reports it (the scheduler's own time, jitter and
 // all), null for a job it lists with no time; empty when the call is refused or fails, so a stop
 // never fails over it. Other mods' tool.call hooks see the call, so a stop makes it only when a
@@ -1230,21 +1204,6 @@ async function cronTimes($: EngineInterface): Promise<Map<string, number | null>
   }
   return times
 }
-
-// What a call started in the background, from its input and its result; null when nothing.
-const startedTask = (e: Record<string, unknown>, r: Record<string, unknown>): Omit<BackgroundTask, 'startedAt'> | null => {
-  if (e.tool === 'Bash' && str(r.backgroundTaskId)) return { id: str(r.backgroundTaskId), kind: 'shell', text: oneLine(e.command), status: 'running' }
-  if (e.tool === 'Monitor' && str(r.taskId)) return { id: str(r.taskId), kind: 'monitor', text: oneLine(e.description) || oneLine(e.command), status: 'running' }
-  if (e.tool === 'CronCreate' && str(r.id))
-    return { id: str(r.id), kind: 'cron', text: oneLine(e.prompt), status: 'scheduled', schedule: oneLine(r.humanSchedule) || oneLine(e.cron), ...(isTime(r.nextFireAt) && { nextAt: r.nextFireAt }) }
-  // scheduledFor 0: the wakeup could not be armed.
-  if (e.tool === 'ScheduleWakeup' && typeof r.scheduledFor === 'number' && r.scheduledFor > 0 && !r.stopped)
-    return { id: `wake:${oneLine(e.prompt)}`, kind: 'wakeup', text: oneLine(e.reason) || oneLine(e.prompt), status: 'scheduled', nextAt: r.scheduledFor }
-  return null
-}
-
-// TaskStop's answer for a task that is no longer running, with its end status when it says one.
-const GONE = /No task found with ID|is not running \(status: (\w+)\)/i
 
 // One press stops it, no confirmation: TaskStop for a shell or a monitor, CronDelete for a
 // cron, ScheduleWakeup's `stop` for a dynamic /loop. An error is toasted and the row stays,
