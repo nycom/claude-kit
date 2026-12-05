@@ -125,3 +125,53 @@ test('a failed boot is logged to the debug log, and the next hook tries again', 
   expect(names(reg)).toEqual(['progress', 'step', 'agents-info'])
   expect(logs.filter(l => String(l.text).includes('boot failed'))).toHaveLength(1)
 })
+
+test('a failed boot is toasted once per load, however many hooks retry it', async ($, on) => {
+  mock.clock(on)
+  mock.env(on, { HOME: '/home/k' })
+  const toasts: string[] = []
+  let isDown = true
+  on('fs.stat', () => {
+    throw new Error('ENOENT')
+  })
+  on('ui.render', (h, e) => h.ui.resolve(e).Text({ children: [''] }))
+  on('ui.toast', (_$, e) => (toasts.push(String((e as { text?: unknown }).text ?? e)), { value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('ui.log', () => ({ value: undefined }))
+  on('tool.register', (_$, e) => {
+    if (isDown) throw new Error('registry down')
+    return { value: { tool: e.name } }
+  })
+  on('command.register', (_$, e) => ({ value: { command: e.name } }))
+  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  await submit($)
+  await submit($)
+  await $.command.run({ command: 'agents-info', args: 'open' } as never)
+  expect(toasts).toHaveLength(1)
+  expect(toasts[0]).toContain('savvy-progress')
+  expect(toasts[0]).toContain('tool.register')
+  isDown = false
+  await submit($)
+  expect(toasts).toHaveLength(1)
+})
+
+test('a boot that works logs and toasts nothing', async ($, on) => {
+  mock.clock(on)
+  mock.env(on, { HOME: '/home/k' })
+  const said: unknown[] = []
+  const reg: { name: string }[] = []
+  on('fs.stat', () => {
+    throw new Error('ENOENT')
+  })
+  on('ui.render', (h, e) => h.ui.resolve(e).Text({ children: [''] }))
+  on('ui.toast', (_$, e) => (said.push(e), { value: undefined }))
+  on('ui.log', (_$, e) => (said.push(e), { value: undefined }))
+  on('ui.open', () => ({ value: { isPlaced: true } }))
+  on('tool.register', (_$, e) => (reg.push(e as never), { value: { tool: e.name } }))
+  on('command.register', (_$, e) => (reg.push(e as never), { value: { command: e.name } }))
+  on('prompt.submit', (_$, e) => ({ text: e.text }))
+  await submit($)
+  await submit($)
+  expect(names(reg)).toEqual(['progress', 'step', 'agents-info'])
+  expect(said).toEqual([])
+})

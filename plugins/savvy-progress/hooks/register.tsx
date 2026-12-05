@@ -239,6 +239,7 @@ const STRINGS = {
     morePlanned: (n: number) => `+${n} more planned`,
     moreEnded: (n: number) => `+${n} more ended`,
     stopFailed: (what: string, err: string) => `could not stop ${clip(what, 60)}: ${err}`,
+    bootFailed: (err: string) => `savvy-progress could not start: ${clip(err, 120)}. The progress and step tools are missing until it does; it tries again with the next prompt.`,
     nextGate: 'next gate',
     kinds: { shell: 'shell', monitor: 'monitor', cron: 'scheduled', wakeup: 'loop wakeup' },
   },
@@ -291,6 +292,7 @@ const STRINGS = {
     morePlanned: (n: number) => `+${n} ещё запланированы`,
     moreEnded: (n: number) => `+${n} ещё закончили`,
     stopFailed: (what: string, err: string) => `не удалось остановить ${clip(what, 60)}: ${err}`,
+    bootFailed: (err: string) => `savvy-progress не запустился: ${clip(err, 120)}. Инструментов progress и step нет, пока он не запустится; новая попытка — со следующим запросом.`,
     nextGate: 'следующий шаг',
     kinds: { shell: 'команда', monitor: 'монитор', cron: 'по расписанию', wakeup: 'пробуждение цикла' },
   },
@@ -1848,12 +1850,19 @@ async function autoOpen($: EngineInterface, key: string): Promise<void> {
 // load. A reload in the middle of a turn keeps the old schema until one of them runs.
 let booted: Promise<void> | null = null
 let bootOptions: Record<string, unknown> = {}
+// Set by the first failed boot of a load, so a boot that keeps failing toasts once, not on every hook.
+let bootToasted = false
 // A failed boot is forgotten, so the next hook tries again; a newer boot is left in place.
-// Logged here, once per failed attempt: every hook swallows the rethrow.
+// Logged here, once per failed attempt, and toasted once per load: every hook swallows the rethrow.
 const boot = ($: EngineInterface): Promise<void> => {
   const mine: Promise<void> = (booted ??= startUp($).catch((err: unknown) => {
     if (booted === mine) booted = null
-    $.ui.log(`savvy-progress: boot failed: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' })
+    const why = err instanceof Error ? err.message : String(err)
+    $.ui.log(`savvy-progress: boot failed: ${why}`, { to: 'debug' })
+    if (!bootToasted) {
+      bootToasted = true
+      $.ui.toast(tr().bootFailed(why))
+    }
     throw err
   }))
   return mine
@@ -1947,6 +1956,7 @@ async function startUp($: EngineInterface): Promise<void> {
 export const register: Register = (on, options) => {
   bootOptions = options
   booted = null
+  bootToasted = false
   showCost = options.showCost !== false
   parseStages(Array.isArray(options.stages) ? options.stages : DEFAULT_STAGES)
   watch = (Array.isArray(options.watch) ? options.watch : []).map(String).filter(g => g.trim())
