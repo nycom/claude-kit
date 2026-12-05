@@ -12,6 +12,8 @@ My public skills and mods for [Claude Code](https://claude.com/claude-code), in 
 | [cache-tax](https://github.com/nycom/cache-tax) | mod | Keeps the one-hour prompt cache warm during breaks and warns once before a cold send. |
 | [clawpit](https://github.com/nycom/clawpit) | mod | An instrument panel above the prompt and a crew pane beside it, for the desktop app. Installs savvy-progress with it. |
 | [clawpit-gauges](https://github.com/nycom/clawpit#gauges-only) | mod | clawpit's gauges above the prompt, without the Agents pane. |
+| [handoff](https://github.com/nycom/skills/tree/main/plugins/handoff) | skill + hooks | `/handoff:handoff`: writes a verified handoff file a fresh session can resume from, and checks for drift on resume. Its hooks save a git snapshot before compaction and add a one-line rule at session start that keeps handoffs out of repos. |
+| [walk](https://github.com/nycom/skills/tree/main/plugins/walk) | skill | `/walk:walk`: a code walkthrough as an interactive stepper in chat; `/walk:debug-walk` drives it from a live debugger. |
 
 savvy-flow and savvy-progress work on their own and light up together: with both installed, the flow drives the bar and workers report their progress to the panel.
 
@@ -31,9 +33,11 @@ In Claude Code, add the marketplace, then run the lines for the plugins you want
 /plugin install cache-tax@claude-kit
 /plugin install clawpit@claude-kit
 /plugin install clawpit-gauges@claude-kit
+/plugin install handoff@claude-kit
+/plugin install walk@claude-kit
 ```
 
-clawpit is also published by its own marketplace: never enable `clawpit@claude-kit` and `clawpit@clawpit` together.
+clawpit, handoff and walk are also published by their own marketplaces: never enable `clawpit@claude-kit` with `clawpit@clawpit`, or `handoff@claude-kit` / `walk@claude-kit` with `handoff@nycom-skills` / `walk@nycom-skills`.
 
 Restart the session afterwards. Plugin skills and agents are namespaced: the skill is `/savvy-flow:savvy-flow`, the agents `savvy-flow:savvy-careful` and so on.
 

@@ -69,6 +69,26 @@
       },
       "description": "Mod: clawpit's gauges above the prompt without the Agents pane: context, the 5-hour and 7-day limits and session cost.",
       "category": "mod"
+    },
+    {
+      "name": "handoff",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nycom/skills.git",
+        "path": "plugins/handoff"
+      },
+      "description": "Skill and hooks: write a verified handoff file so a fresh session can continue the work, or resume from one with a drift check; snapshots git state before compaction.",
+      "category": "skill"
+    },
+    {
+      "name": "walk",
+      "source": {
+        "source": "git-subdir",
+        "url": "https://github.com/nycom/skills.git",
+        "path": "plugins/walk"
+      },
+      "description": "Skills: a code walkthrough as an interactive stepper in chat (walk), and the same stepper over a live debugger (debug-walk).",
+      "category": "skill"
     }
   ]
 }
