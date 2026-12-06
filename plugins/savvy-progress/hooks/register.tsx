@@ -45,6 +45,7 @@ const LOOPS = 3
 
 const TOOL = 'mcp__savvy-progress__progress'
 const PANE = 'savvy-agents'
+const SAVVY_SURFACES: readonly string[] = ['terminal', 'vscode', 'mobile']
 const TIERS: readonly string[] = ['fable', 'heavy', 'careful', 'medium', 'light']
 // A task's own model or effort: a bound like the task limits in stages.ts.
 const MAX_LABEL = 40
@@ -1351,7 +1352,10 @@ const startDemo = ($: EngineInterface, style: DemoStyle): Promise<boolean> => {
     started = true
     await demoTick($)
     // While clawpit has taken over, its own pane shows the show (it reads these atoms); savvy's stays shut, as auto-open does.
-    if (!(await read($, { plugin: 'clawpit', key: 'takeover' }))) await $.ui.open({ id: PANE, title: tr().pane })
+    if (!(await read($, { plugin: 'clawpit', key: 'takeover' }))) {
+      isPaneAsked = false
+      await $.ui.open({ id: PANE, title: tr().pane })
+    }
   }).then(() => started)
 }
 
@@ -1395,8 +1399,19 @@ async function togglePane($: EngineInterface): Promise<boolean> {
   }
   const at = await $.clock.now()
   await update($, now, () => at)
+  isPaneAsked = true
   await $.ui.open({ id: PANE, title: tr().pane })
   return true
+}
+
+// True once the person opened the pane (a command or the band's button), false once it opened by itself.
+let isPaneAsked = false
+// A pane that opened by itself before clawpit took over stays as a tab behind clawpit's and shows when that one
+// closes. Closed only while hidden: closing the pane in front could leave the desktop an emptied tile.
+async function closeStalePane($: EngineInterface): Promise<void> {
+  if (isPaneAsked) return
+  const mine = (await $.ui.panes()).find(p => p.id === PANE)
+  if (mine && !mine.isShown) await $.ui.close({ id: PANE })
 }
 
 async function autoOpen($: EngineInterface, key: string): Promise<void> {
@@ -1404,6 +1419,7 @@ async function autoOpen($: EngineInterface, key: string): Promise<void> {
   const p = await read($, panel)
   if (p.autoOpenedFor === key) return
   await update($, panel, prev => ({ ...prev, autoOpenedFor: key }))
+  isPaneAsked = false
   void $.ui.open({ id: PANE, title: tr().pane })
 }
 
@@ -1549,6 +1565,7 @@ export const register: Register = (on, options) => {
     if (args === 'open') {
       const at = await $.clock.now()
       await update($, now, () => at)
+      isPaneAsked = true
       await $.ui.open({ id: PANE, title: tr().pane })
       return { text: tr().opened }
     }
@@ -2272,8 +2289,12 @@ export const register: Register = (on, options) => {
   }).catch(paneFailed)
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
-    // clawpit draws only on the desktop, so other surfaces keep savvy's band.
-    if (e.surface === 'desktop' && (await read($, { plugin: 'clawpit', key: 'takeover' }))) return next(e)
+    // clawpit leaves the terminal, VS Code and mobile to savvy and takes over every other surface, whatever its name.
+    if (!SAVVY_SURFACES.includes(e.surface) && (await read($, { plugin: 'clawpit', key: 'takeover' }))) {
+      // Beside the render, never awaited by it: a close that waits on the surface must not hold this draw.
+      void closeStalePane($).catch(() => undefined)
+      return next(e)
+    }
     await paletteOf($)
     const f = await read($, flow)
     const list = await read($, agents)
