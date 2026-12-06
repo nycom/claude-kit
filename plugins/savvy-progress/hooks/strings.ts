@@ -13,6 +13,8 @@ export const STRINGS = {
     planned: 'Planned',
     empty: 'No subagents yet.',
     round: 'round',
+    // A parent's figures with its helpers' added, drawn apart from its own.
+    tree: 'tree',
     failed: 'error',
     after: 'after',
     tokensWord: 'tokens',
@@ -66,6 +68,7 @@ export const STRINGS = {
     planned: 'Запланированы',
     empty: 'Субагентов пока нет.',
     round: 'раунд',
+    tree: 'дерево',
     failed: 'ошибка',
     after: 'после',
     tokensWord: 'токенов',

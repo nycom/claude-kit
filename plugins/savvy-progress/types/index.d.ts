@@ -31,6 +31,8 @@ export type AgentRun = {
   agentId?: string
   /** A teammate's address in its team (`<name>@<team>`): one in a pane of its own has no agentId to match events by. */
   teammateId?: string
+  /** The agentId of the agent whose loop spawned this one (the spawn's `parentAgentId`); absent when the main loop did. The pane draws it under that agent. */
+  parentId?: string
   type: string
   description: string
   model: string
@@ -94,6 +96,8 @@ export type Panel = {
   isCompact: boolean
   isDoneCollapsed: boolean
   autoOpenedFor: string
+  /** Groups of nested agents toggled by hand, by the parent run's id: the helper state each press was made in (`<helper count>:<running helper ids>`). The press holds only while that state lasts. */
+  groups?: Record<string, string>
 }
 
 /** Omarchy colors.toml entries by key; absent keys keep the default colour. */
