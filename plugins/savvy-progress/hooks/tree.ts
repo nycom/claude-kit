@@ -33,22 +33,29 @@ export const treeOf = (list: AgentRun[]): Tree => {
 
 export const descendants = (a: AgentRun, t: Tree): AgentRun[] => (t.kids.get(a.id) ?? []).flatMap(k => [k, ...descendants(k, t)])
 
-// Open by default while any helper below runs. A hand toggle is stored as the default it overrode,
-// so it holds only until that default changes: a new helper opens the group, the last one ending closes it.
-export const isOpen = (a: AgentRun, t: Tree, groups: Record<string, boolean> = {}): boolean => {
+// What a group's default open state is made from: its helper count and which of them run.
+// Any helper starting or ending changes it.
+const stateOf = (a: AgentRun, t: Tree): string => {
+  const ds = descendants(a, t)
+  return `${ds.length}:${ds.filter(k => k.status === 'running').map(k => k.id).join(',')}`
+}
+
+// Open by default while any helper below runs. A hand toggle is stored with the state it was made
+// in and holds only while that state lasts: a new helper opens the group, the last one ending closes it.
+export const isOpen = (a: AgentRun, t: Tree, groups: Record<string, string> = {}): boolean => {
   const busy = descendants(a, t).some(k => k.status === 'running')
-  return groups[a.id] === busy ? !busy : busy
+  return groups[a.id] === stateOf(a, t) ? !busy : busy
 }
 
 // The groups map after a press on a's toggle; ids no longer listed are dropped.
-export const toggled = (a: AgentRun, t: Tree, groups: Record<string, boolean> = {}, list: AgentRun[] = []): Record<string, boolean> => {
-  const busy = descendants(a, t).some(k => k.status === 'running')
+export const toggled = (a: AgentRun, t: Tree, groups: Record<string, string> = {}, list: AgentRun[] = []): Record<string, string> => {
+  const st = stateOf(a, t)
   const kept = Object.fromEntries(Object.entries(groups).filter(([id]) => id !== a.id && list.some(x => x.id === id)))
-  return groups[a.id] === busy ? kept : { ...kept, [a.id]: busy }
+  return groups[a.id] === st ? kept : { ...kept, [a.id]: st }
 }
 
 // The rows to draw, each root followed by its open groups' helpers, oldest first.
-export const rowsOf = (roots: AgentRun[], t: Tree, groups: Record<string, boolean> = {}): TreeRow[] => {
+export const rowsOf = (roots: AgentRun[], t: Tree, groups: Record<string, string> = {}): TreeRow[] => {
   const walk = (a: AgentRun, depth: number): TreeRow[] => {
     const ks = t.kids.get(a.id) ?? []
     const open = ks.length > 0 && isOpen(a, t, groups)

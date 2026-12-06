@@ -101,7 +101,7 @@ Plugin state under `savvy-progress` (types in `plugins/savvy-progress/types/inde
 - `status`: `{ header, gate } | null`
 - `mainTurn`: boolean
 - `now`: number (ms)
-- `panel`: `{ isCompact, isDoneCollapsed, autoOpenedFor, groups? }` (`groups`, since savvy-progress 1.8.0: the nested-agent groups toggled by hand, by parent run id)
+- `panel`: `{ isCompact, isDoneCollapsed, autoOpenedFor, groups? }` (`groups`, since savvy-progress 1.8.0: the nested-agent groups toggled by hand, by parent run id, each the helper state its press was made in)
 - `theme`: a partial palette or `null`
 - `contract`: number, see above
 

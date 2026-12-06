@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { MAX_DEPTH, rowsOf, treeOf } from '../hooks/tree'
+import { isOpen, MAX_DEPTH, rowsOf, toggled, treeOf } from '../hooks/tree'
 import type { AgentRun } from '../types'
 import { end, PROPS, setup, spawn } from './drawing'
 import type { $T, OnT } from './drawing'
@@ -125,4 +125,39 @@ test('nesting is drawn to a depth cap, and a parent loop never hides a run', asy
   // A parent that is not listed (trimmed off the list) leaves its child top level; a loop does too.
   const loose = treeOf([run('x', 'gone'), run('p', 'q'), run('q', 'p')])
   expect(loose.roots.map(a => a.id)).toEqual(['x', 'p', 'q'])
+})
+
+test('a hand toggle lapses once the default changes, never coming back into force later', async () => {
+  const run = (id: string, status: AgentRun['status'], parentId?: string) => ({ id, agentId: id, parentId, status, costUsd: 0, tokens: 0 }) as AgentRun
+  // Closed by hand while k1 runs; k1 ends; k2 starts: k2 is shown.
+  let list = [run('p', 'running'), run('k1', 'running', 'p')]
+  let groups = toggled(list[0]!, treeOf(list), {}, list)
+  expect(isOpen(list[0]!, treeOf(list), groups)).toBe(false)
+  list = [run('p', 'running'), run('k1', 'done', 'p')]
+  expect(isOpen(list[0]!, treeOf(list), groups)).toBe(false)
+  list = [...list, run('k2', 'running', 'p')]
+  expect(isOpen(list[0]!, treeOf(list), groups)).toBe(true)
+  // Opened by hand with all ended; a new helper starts and ends: closed again.
+  list = [run('p', 'running'), run('k1', 'done', 'p')]
+  groups = toggled(list[0]!, treeOf(list), {}, list)
+  expect(isOpen(list[0]!, treeOf(list), groups)).toBe(true)
+  list = [...list, run('k2', 'done', 'p')]
+  expect(isOpen(list[0]!, treeOf(list), groups)).toBe(false)
+})
+
+test('desktop, narrow pane: the parent keeps its own figures and model label; the roll-up moves to the time line', async ($, on) => {
+  setup(on)
+  answers(on)
+  await spawn($, 'lead')
+  await spawnUnder($, 'helper', 'w1')
+  await work($, 'w1')
+  await work($, 'w2')
+  const ui = await $.ui.mount({ ...PANE('desktop'), props: { bodyColumns: 40, hasSurvey: false, maxRows: 5 } as never })
+  const all = (await ui.findAll({ type: 'Svg' })) as unknown as N[]
+  await ui.unmount()
+  const src = String(all.find(n => String(n.props?.alt).startsWith('lead:'))?.props?.source)
+  const dim = /text-anchor="end"[^>]*>([^<]*)<\/text>/.exec(src)?.[1]
+  expect(dim).toMatch(/^ctx \d+% · ≈\$0\.29$/)
+  expect(src).toContain('tree ≈$0.58 · 100k')
+  expect(/<tspan class="tc-other">([^<]*)<\/tspan>/.exec(src)?.[1]).not.toBe('…')
 })

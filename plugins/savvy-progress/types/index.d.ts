@@ -96,8 +96,8 @@ export type Panel = {
   isCompact: boolean
   isDoneCollapsed: boolean
   autoOpenedFor: string
-  /** Groups of nested agents toggled by hand, by the parent run's id: the open-by-default value each press overrode (open while a helper runs). The press holds until that default changes. */
-  groups?: Record<string, boolean>
+  /** Groups of nested agents toggled by hand, by the parent run's id: the helper state each press was made in (`<helper count>:<running helper ids>`). The press holds only while that state lasts. */
+  groups?: Record<string, string>
 }
 
 /** Omarchy colors.toml entries by key; absent keys keep the default colour. */

@@ -904,6 +904,10 @@ const treeText = (a: AgentRun, t: Tree): string => {
 // A nested card's indent per level on the desktop, and the width its parent's toggle takes.
 const INDENT = 16
 const GROUP_W = 56
+// The model label's least room on a card's meta line before the roll-up moves off it.
+const MIN_META = 80
+// A nested card's narrowest width: a narrow pane indents less rather than squeeze the card.
+const MIN_CARD = 300
 
 // The card's numbers, labelled: steps and time on the right; context and cost on one dim line
 // ("—" until the first model request reports usage).
@@ -937,7 +941,13 @@ const agentSvg = (W: number, a: AgentRun, at: number, tree = ''): string => {
   if (a.status === 'failed') meta.push(shownStatus(a) === 'stopped' ? s.stopped : s.failed)
   if (failedHistory(a)) meta.push(failedHistory(a))
   const barW = textW
-  const { right, dim } = cardStats(a, at, tree)
+  const own = cardStats(a, at)
+  // The roll-up joins the dim line only while the model label keeps room; else the time line, if it fits there; else
+  // it is left out. The card's own figures are never what clips.
+  const withTree = (x: string) => `${x} · ${tree}`
+  const isDimRoom = !!tree && barW - textWidth(withTree(own.dim), 11) - 12 >= MIN_META
+  const dim = isDimRoom ? withTree(own.dim) : own.dim
+  const right = tree && !isDimRoom && textWidth(withTree(own.right), 11) <= barW ? withTree(own.right) : own.right
   // The meta row shares its line with the dim context/cost text: fit it to what is left.
   const typeLabel = tier === 'other' ? a.type : tier
   const metaLine = fitText(`${typeLabel} · ${meta.join(' · ')}`, 11, Math.max(0, barW - textWidth(dim, 11) - 12))
@@ -2012,11 +2022,11 @@ export const register: Register = (on, options) => {
         const isLooping = looping.has(a)
         const mark = a.status === 'running' && !isLooping ? 'held' : shownStatus(a)
         // A helper is indented under its parent, a guide line in the gap; a parent leaves room for its toggle.
-        const indent = depth * INDENT
+        const indent = Math.min(depth * INDENT, Math.max(0, W - MIN_CARD - (kids ? GROUP_W : 0)))
         const CW = W - indent - (kids ? GROUP_W : 0)
         const drawn = (
           <Box key={a.id} flexDirection="row">
-            {indent > 0 && <Svg key={`in-${a.id}`} source={svg(indent, cardH, `<line class="ln" x1="${indent - 8.5}" y1="0" x2="${indent - 8.5}" y2="${cardH}"/>`)} alt="" width={indent} height={cardH} />}
+            {indent > 0 && <Svg key={`in-${a.id}`} source={svg(indent, cardH, indent >= INDENT ? `<line class="ln" x1="${indent - 8.5}" y1="0" x2="${indent - 8.5}" y2="${cardH}"/>` : '')} alt="" width={indent} height={cardH} />}
             {drawing(`crab-${a.id}`, isLooping, { source: crabColumnSvg(a, cardH, isLooping), alt: s.agent, width: CARD_CRAB_W, height: cardH })}
             <Svg source={agentSvg(CW, a, at, treeText(a, tree))} alt={agentAlt(a)} width={CW - CARD_CRAB_W - MARK_W} height={cardH} />
             {drawing(`mark-${a.id}`, isLooping, { source: markColumnSvg(cardH, 16, mark, colorOf(tierOf(a.type)), a.id), alt: statusWord(shownStatus(a)), width: MARK_W, height: cardH })}
@@ -2088,7 +2098,9 @@ export const register: Register = (on, options) => {
       const plannedRows = isRunCut ? [] : budget.take(planned, planRow)
       const morePlanned = planned.length - plannedRows.length
       const bgRows = isRunCut || morePlanned > 0 ? [] : budget.take(bgActive, bgCard)
-      const moreRunning = runRows.length + bgActive.length - runCards.length - bgRows.length
+      // Running agents left undrawn, wherever their group put them.
+      const drawnRunning = runRows.slice(0, runCards.length).filter(r => isShownRunning(r.a)).length
+      const moreRunning = running.length + bgActive.length - drawnRunning - bgRows.length
       // The newest ended items, agent groups and rows alike, drawn in the group's order: agents, then rows.
       const newest = new Set<AgentRun | BackgroundTask>([...endRoots, ...bgEnded].sort((a, b) => endOf(b) - endOf(a)).slice(0, ENDED_MAX))
       const newestCards = p.isDoneCollapsed ? [] : rowsOf(endRoots.filter(a => newest.has(a)), tree, groups)
