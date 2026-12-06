@@ -2099,7 +2099,7 @@ export const register: Register = (on, options) => {
       const morePlanned = planned.length - plannedRows.length
       const bgRows = isRunCut || morePlanned > 0 ? [] : budget.take(bgActive, bgCard)
       // Running agents left undrawn, wherever their group put them.
-      const drawnRunning = runRows.slice(0, runCards.length).filter(r => isShownRunning(r.a)).length
+      const drawnRunning = runRows.slice(0, runCards.length).filter(r => running.includes(r.a)).length
       const moreRunning = running.length + bgActive.length - drawnRunning - bgRows.length
       // The newest ended items, agent groups and rows alike, drawn in the group's order: agents, then rows.
       const newest = new Set<AgentRun | BackgroundTask>([...endRoots, ...bgEnded].sort((a, b) => endOf(b) - endOf(a)).slice(0, ENDED_MAX))

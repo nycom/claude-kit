@@ -161,3 +161,11 @@ test('desktop, narrow pane: the parent keeps its own figures and model label; th
   expect(src).toContain('tree ≈$0.58 · 100k')
   expect(/<tspan class="tc-other">([^<]*)<\/tspan>/.exec(src)?.[1]).not.toBe('…')
 })
+
+test('a hand collapse lapses when its helper is resumed', async () => {
+  const run = (id: string, status: AgentRun['status'], startedAt: number, parentId?: string) => ({ id, agentId: id, parentId, status, startedAt, costUsd: 0, tokens: 0 }) as AgentRun
+  let list = [run('p', 'running', 0), run('k1', 'running', 1, 'p')]
+  const groups = toggled(list[0]!, treeOf(list), {}, list)
+  list = [run('p', 'running', 0), run('k1', 'running', 9, 'p')]
+  expect(isOpen(list[0]!, treeOf(list), groups)).toBe(true)
+})

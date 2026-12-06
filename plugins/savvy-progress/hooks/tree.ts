@@ -33,11 +33,11 @@ export const treeOf = (list: AgentRun[]): Tree => {
 
 export const descendants = (a: AgentRun, t: Tree): AgentRun[] => (t.kids.get(a.id) ?? []).flatMap(k => [k, ...descendants(k, t)])
 
-// What a group's default open state is made from: its helper count and which of them run.
-// Any helper starting or ending changes it.
+// What a group's default open state is made from: its helper count and which of them run, since when.
+// Any helper starting, resuming or ending changes it.
 const stateOf = (a: AgentRun, t: Tree): string => {
   const ds = descendants(a, t)
-  return `${ds.length}:${ds.filter(k => k.status === 'running').map(k => k.id).join(',')}`
+  return `${ds.length}:${ds.filter(k => k.status === 'running').map(k => `${k.id}@${k.startedAt}`).join(',')}`
 }
 
 // Open by default while any helper below runs. A hand toggle is stored with the state it was made
