@@ -29,7 +29,7 @@
       "source": {
         "source": "url",
         "url": "https://github.com/nycom/claude-code-filetree.git",
-        "ref": "v0.8.5"
+        "ref": "v0.9.3-nycom.1"
       },
       "description": "Mod: IDE-style file tree that shows what Claude is doing and where in files.",
       "category": "mod"
