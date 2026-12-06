@@ -13,6 +13,8 @@ import { autoFlow, blank, briefFor, isSavvy, MAX_AFTER, MAX_TASKS, MAX_TITLE, pa
 import type { Planned } from './stages'
 import { clip, norm, oneLine, str, STRINGS } from './strings'
 import type { Lang } from './strings'
+import { descendants, rollup, rowsOf, toggled, treeOf } from './tree'
+import type { Tree, TreeRow } from './tree'
 import { fileFlow, fileTitle, globPath, globToRegExp, parseChecklist, parseStatusWords, slashed } from './watch'
 import type { Parsed } from './watch'
 // The tests import these from here, as before the split.
@@ -892,16 +894,27 @@ const agentHeight = (a: AgentRun): number => (a.blocked ? 82 : 66)
 
 const ctxOf = (a: AgentRun): number => (a.contextMax ? Math.min(100, Math.round((a.contextTokens / a.contextMax) * 100)) : 0)
 
+// A parent's whole subtree, labelled apart from its own figures: "tree ≈$0.58 · 100k"; '' for a run with no helpers.
+const treeText = (a: AgentRun, t: Tree): string => {
+  if (!t.kids.get(a.id)?.length) return ''
+  const r = rollup(a, t)
+  return `${tr().tree} ${[showCost ? `≈${fmtCost(r.cost)}` : '', fmtTokens(r.tokens)].filter(Boolean).join(' · ')}`
+}
+
+// A nested card's indent per level on the desktop, and the width its parent's toggle takes.
+const INDENT = 16
+const GROUP_W = 56
+
 // The card's numbers, labelled: steps and time on the right; context and cost on one dim line
 // ("—" until the first model request reports usage).
-const cardStats = (a: AgentRun, at: number): { right: string; dim: string } => {
+const cardStats = (a: AgentRun, at: number, tree = ''): { right: string; dim: string } => {
   const time = fmtTime(elapsed(a, at))
   const s = tr()
   const status = shownStatus(a)
   const when = status === 'done' ? `${s.took} ${time}` : status === 'failed' ? `${s.failedAfter} ${time}` : status === 'stopped' ? `${s.stoppedAfter} ${time}` : time
   const right = a.stepTotal ? `${a.stepDone ?? 0}/${a.stepTotal} · ${when}` : when
   const dim = a.tokens > 0 ? `ctx ${ctxOf(a)}%${costPart(a.costUsd)}` : `ctx —${showCost ? ' · —' : ''}`
-  return { right, dim }
+  return { right, dim: tree ? `${dim} · ${tree}` : dim }
 }
 
 // The bar means progress only: none for an agent that reports no steps. A plain agent takes the accent.
@@ -915,7 +928,7 @@ const barFill = (a: AgentRun): { width01: number; color: string } | null => {
 }
 
 // The card's data, between its crab and its mark: W is the whole card's width.
-const agentSvg = (W: number, a: AgentRun, at: number): string => {
+const agentSvg = (W: number, a: AgentRun, at: number, tree = ''): string => {
   const s = tr()
   const tier = tierOf(a.type)
   const textW = W - CARD_CRAB_W - MARK_W - 6
@@ -924,7 +937,7 @@ const agentSvg = (W: number, a: AgentRun, at: number): string => {
   if (a.status === 'failed') meta.push(shownStatus(a) === 'stopped' ? s.stopped : s.failed)
   if (failedHistory(a)) meta.push(failedHistory(a))
   const barW = textW
-  const { right, dim } = cardStats(a, at)
+  const { right, dim } = cardStats(a, at, tree)
   // The meta row shares its line with the dim context/cost text: fit it to what is left.
   const typeLabel = tier === 'other' ? a.type : tier
   const metaLine = fitText(`${typeLabel} · ${meta.join(' · ')}`, 11, Math.max(0, barW - textWidth(dim, 11) - 12))
@@ -1342,6 +1355,12 @@ const stopDemo = ($: EngineInterface): Promise<boolean> => {
 }
 
 const toggleCollapsed = ($: EngineInterface) => update($, panel, prev => ({ ...prev, isDoneCollapsed: !prev.isDoneCollapsed }))
+// A parent row's ▾/▸: opens or closes the group of agents it spawned.
+const toggleGroup = async ($: EngineInterface, id: string) => {
+  const list = uniqById(await read($, agents))
+  const a = list.find(x => x.id === id)
+  if (a) await update($, panel, prev => ({ ...prev, groups: toggled(a, treeOf(list), prev.groups, list) }))
+}
 const toggleCompactView = ($: EngineInterface) => update($, panel, prev => ({ ...prev, isCompact: !prev.isCompact }))
 
 // --- terminal drawing: the same rows in text.
@@ -1766,6 +1785,8 @@ export const register: Register = (on, options) => {
           id: started.agentId ?? e.tool_use_id,
           agentId: started.agentId,
           ...(started.teammateId && { teammateId: started.teammateId }),
+          // A helper a worker started: drawn under that worker (#26). A resumed run keeps the parent it had.
+          ...((e.parentAgentId || earlier?.parentId) && { parentId: e.parentAgentId || earlier?.parentId }),
           type: e.subagentType,
           description: oneLine(e.description),
           model,
@@ -1894,6 +1915,7 @@ export const register: Register = (on, options) => {
     if (e.requestId !== PANE || (e.data as { press?: unknown } | null)?.press !== true) return next(e)
     if (e.element === 'done') await toggleCollapsed($)
     else if (e.element === 'compact') await toggleCompactView($)
+    else if (e.element.startsWith('group-')) await toggleGroup($, e.element.slice('group-'.length))
     else if (e.element.startsWith('stop-')) {
       const x = (await read($, background)).find(t => `stop-${t.id}` === e.element && isActive(t))
       if (x) await stopTask($, x)
@@ -1917,6 +1939,15 @@ export const register: Register = (on, options) => {
     const held = list.filter(a => a.status !== 'running' && a.heldDone).sort((a, b) => endOf(b) - endOf(a)).slice(0, HELD_MAX)
     const running = [...list.filter(a => a.status === 'running').reverse(), ...held]
     const finished = list.filter(a => !running.includes(a)).reverse()
+    // Helpers a worker started are drawn under it (#26): the sections hold roots, each followed by its open group.
+    const tree = treeOf(list)
+    const groups = p.groups ?? {}
+    const isRoot = new Set(tree.roots)
+    // A root whose helper still runs stays in Running, so that helper is never hidden among the ended.
+    const runRoots = [...running.filter(a => isRoot.has(a)), ...finished.filter(a => isRoot.has(a) && descendants(a, tree).some(isShownRunning))]
+    const endRoots = finished.filter(a => isRoot.has(a) && !runRoots.includes(a))
+    const runRows = rowsOf(runRoots, tree, groups)
+    const endedCount = endRoots.reduce((n, a) => n + 1 + descendants(a, tree).length, 0)
     const planned = plannedOf(f, list)
     const bgActive = bg.filter(isActive).reverse()
     const bgEnded = bg.filter(x => !isActive(x)).reverse()
@@ -1926,7 +1957,8 @@ export const register: Register = (on, options) => {
     const st = await read($, status)
     const statusLines = st ? [st.header, ...(st.gate ? [`${s.nextGate}: ${st.gate}`] : [])] : []
 
-    const doneLabel = `${p.isDoneCollapsed ? '▸' : '▾'} ${s.finished} · ${finished.length + bgEnded.length}`
+    const doneLabel = `${p.isDoneCollapsed ? '▸' : '▾'} ${s.finished} · ${endedCount + bgEnded.length}`
+    const groupLabel = (r: TreeRow) => `${r.open ? '▾' : '▸'} ${r.kids}`
     const toggleCompact = (
       <Button
         key="compact"
@@ -1944,7 +1976,7 @@ export const register: Register = (on, options) => {
       />
     )
     const isEmpty = list.length === 0 && planned.length === 0 && bg.length === 0
-    const hasEnded = finished.length + bgEnded.length > 0
+    const hasEnded = endedCount + bgEnded.length > 0
     const stopButton = (x: BackgroundTask) => <Button key={`stop-${x.id}`} label="■" plain dimColor hover={{ color: pal?.red ?? RED }} onPress={() => stopTask($, x)} />
     const flagged = list.filter(needsAttention)
     const asked = await read($, need)
@@ -1975,16 +2007,28 @@ export const register: Register = (on, options) => {
       // A looping drawing (see `constant`) is a Client (mark.tsx), kept across redraws by its run's key; a still one, an image.
       const drawing = (key: string, isLooping: boolean, props: MarkProps) =>
         isLooping ? <Client key={key} module="./mark.tsx" props={props} /> : <Svg key={key} {...props} />
-      const card = (a: AgentRun) => {
+      const card = ({ a, depth, kids, ...r }: TreeRow) => {
         const cardH = agentHeight(a)
         const isLooping = looping.has(a)
         const mark = a.status === 'running' && !isLooping ? 'held' : shownStatus(a)
-        return (
+        // A helper is indented under its parent, a guide line in the gap; a parent leaves room for its toggle.
+        const indent = depth * INDENT
+        const CW = W - indent - (kids ? GROUP_W : 0)
+        const drawn = (
           <Box key={a.id} flexDirection="row">
+            {indent > 0 && <Svg key={`in-${a.id}`} source={svg(indent, cardH, `<line class="ln" x1="${indent - 8.5}" y1="0" x2="${indent - 8.5}" y2="${cardH}"/>`)} alt="" width={indent} height={cardH} />}
             {drawing(`crab-${a.id}`, isLooping, { source: crabColumnSvg(a, cardH, isLooping), alt: s.agent, width: CARD_CRAB_W, height: cardH })}
-            <Svg source={agentSvg(W, a, at)} alt={agentAlt(a)} width={W - CARD_CRAB_W - MARK_W} height={cardH} />
+            <Svg source={agentSvg(CW, a, at, treeText(a, tree))} alt={agentAlt(a)} width={CW - CARD_CRAB_W - MARK_W} height={cardH} />
             {drawing(`mark-${a.id}`, isLooping, { source: markColumnSvg(cardH, 16, mark, colorOf(tierOf(a.type)), a.id), alt: statusWord(shownStatus(a)), width: MARK_W, height: cardH })}
           </Box>
+        )
+        return kids ? (
+          <Box key={`g-${a.id}`} flexDirection="row" alignItems="center" gap={1}>
+            {drawn}
+            {control(`group-${a.id}`, { label: groupLabel({ a, depth, kids, ...r }), dim: true, hover: accentOf() })}
+          </Box>
+        ) : (
+          drawn
         )
       }
       // The Stop button sits beside the drawings: the desktop would wrap anything inside them.
@@ -2039,18 +2083,20 @@ export const register: Register = (on, options) => {
       const budget = budgetOf()
       for (const el of needLine ? [needLine, header, toggleDone] : [header, toggleDone]) budget.add(el, true)
       // Running cards first, then planned tasks, then background work; once one does not fit, the rest are a count.
-      const runCards = budget.take(running, card)
-      const isRunCut = runCards.length < running.length
+      const runCards = budget.take(runRows, card)
+      const isRunCut = runCards.length < runRows.length
       const plannedRows = isRunCut ? [] : budget.take(planned, planRow)
       const morePlanned = planned.length - plannedRows.length
       const bgRows = isRunCut || morePlanned > 0 ? [] : budget.take(bgActive, bgCard)
-      const moreRunning = running.length + bgActive.length - runCards.length - bgRows.length
-      // The newest ended items, agents and rows alike, drawn in the group's order: agents, then rows.
-      const newest = new Set<AgentRun | BackgroundTask>([...finished, ...bgEnded].sort((a, b) => endOf(b) - endOf(a)).slice(0, ENDED_MAX))
-      const newestCards = p.isDoneCollapsed ? [] : finished.filter(a => newest.has(a))
+      const moreRunning = runRows.length + bgActive.length - runCards.length - bgRows.length
+      // The newest ended items, agent groups and rows alike, drawn in the group's order: agents, then rows.
+      const newest = new Set<AgentRun | BackgroundTask>([...endRoots, ...bgEnded].sort((a, b) => endOf(b) - endOf(a)).slice(0, ENDED_MAX))
+      const newestCards = p.isDoneCollapsed ? [] : rowsOf(endRoots.filter(a => newest.has(a)), tree, groups)
       const endCards = budget.take(newestCards, card)
       const endRows = p.isDoneCollapsed || endCards.length < newestCards.length ? [] : budget.take(bgEnded.filter(x => newest.has(x)), bgCard)
-      const moreEnded = finished.length + bgEnded.length - endCards.length - endRows.length
+      // Counted by group: a cut group's hidden helpers are not "more ended".
+      const drawnRoots = newestCards.slice(0, endCards.length).filter(r => r.depth === 0).length
+      const moreEnded = endRoots.length + bgEnded.length - drawnRoots - endRows.length
       const moreRun = section('more-run', s.moreRunning(moreRunning))
       return (
         <Box flexDirection="column">
@@ -2083,16 +2129,17 @@ export const register: Register = (on, options) => {
         {` ${flagOf(a)} `}
       </Text>
     )
-    const row = (a: AgentRun, i: number) => {
+    const row = (r: TreeRow, i: number) => {
+      const { a, depth, kids } = r
       const tier = tierOf(a.type)
       const color = colorOf(tier)
       const ctx = ctxOf(a)
       const progress = progressOf(a)
       const model = a.effort ? `${modelName(a.model)} · ${a.effort}` : modelName(a.model)
-      const { right, dim } = cardStats(a, at)
+      const { right, dim } = cardStats(a, at, treeText(a, tree))
       const stats = `${right}${a.stepNote ? ` · ${a.stepNote}` : ''} · ${dim}`
       return (
-        <Box key={a.id} flexDirection="column" marginBottom={1}>
+        <Box key={a.id} flexDirection="column" marginBottom={1} {...(depth ? { marginLeft: depth * 2 } : {})}>
           <Box flexDirection="row" gap={1}>
             <Text color={color}>▣</Text>
             <Text bold wrap="truncate-end">
@@ -2100,6 +2147,7 @@ export const register: Register = (on, options) => {
             </Text>
             {needsAttention(a) ? flagText(a) : null}
             <Text color={shownStatus(a) === 'stopped' ? 'gray' : a.status === 'failed' ? 'red' : a.status === 'done' ? 'green' : color}>{glyphOf(shownStatus(a), at, i)}</Text>
+            {kids ? <Button key={`group-${a.id}`} label={groupLabel(r)} plain dimColor onPress={() => toggleGroup($, a.id)} /> : null}
           </Box>
           {a.blocked ? <Text wrap="truncate-end">{`  ↳ ${a.blocked}`}</Text> : null}
           <Text dimColor wrap="truncate-end">
@@ -2183,7 +2231,7 @@ export const register: Register = (on, options) => {
           <Box flexDirection="column" marginTop={1}>
             {isEmpty && <Text dimColor>{s.empty}</Text>}
             {running.length > 0 && <Text dimColor>{s.running} · {running.length}</Text>}
-            {running.map(row)}
+            {runRows.map(row)}
             {planned.length > 0 && <Text dimColor>{s.planned} · {planned.length}</Text>}
             {planned.map(pl => {
               const tier = pl.tier in TIER_COLOR ? pl.tier : 'other'
@@ -2203,7 +2251,7 @@ export const register: Register = (on, options) => {
             {bgActive.length > 0 && <Text dimColor>{s.background} · {bgActive.length}</Text>}
             {bgActive.map(bgRow)}
             {hasEnded && toggleDone}
-            {!p.isDoneCollapsed && finished.map(row)}
+            {!p.isDoneCollapsed && rowsOf(endRoots, tree, groups).map(row)}
             {!p.isDoneCollapsed && bgEnded.map(bgRow)}
           </Box>
         )}
