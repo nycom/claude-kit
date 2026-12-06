@@ -1353,7 +1353,7 @@ const startDemo = ($: EngineInterface, style: DemoStyle): Promise<boolean> => {
     await demoTick($)
     // While clawpit has taken over, its own pane shows the show (it reads these atoms); savvy's stays shut, as auto-open does.
     if (!(await read($, { plugin: 'clawpit', key: 'takeover' }))) {
-      isPaneAsked = false
+      if (!isPaneAsked) isSelfOpened = true
       await $.ui.open({ id: PANE, title: tr().pane })
     }
   }).then(() => started)
@@ -1394,24 +1394,30 @@ const glyphOf = (status: string, at: number, i = 0): string =>
 async function togglePane($: EngineInterface): Promise<boolean> {
   const isOpen = (await $.ui.panes()).some(p => p.id === PANE)
   if (isOpen) {
+    isPaneAsked = isSelfOpened = false
     await $.ui.close({ id: PANE })
     return false
   }
   const at = await $.clock.now()
   await update($, now, () => at)
   isPaneAsked = true
+  isSelfOpened = false
   await $.ui.open({ id: PANE, title: tr().pane })
   return true
 }
 
-// True once the person opened the pane (a command or the band's button), false once it opened by itself.
+// Who opened the pane. Both false (the start, and after a module reload) means unknown, and unknown keeps the pane.
 let isPaneAsked = false
+let isSelfOpened = false
 // A pane that opened by itself before clawpit took over stays as a tab behind clawpit's and shows when that one
 // closes. Closed only while hidden: closing the pane in front could leave the desktop an emptied tile.
 async function closeStalePane($: EngineInterface): Promise<void> {
-  if (isPaneAsked) return
+  if (!isSelfOpened) return
   const mine = (await $.ui.panes()).find(p => p.id === PANE)
-  if (mine && !mine.isShown) await $.ui.close({ id: PANE })
+  if (!isSelfOpened) return   // asked for while the list was read
+  if (mine && mine.isShown) return
+  isSelfOpened = false
+  if (mine) await $.ui.close({ id: PANE })
 }
 
 async function autoOpen($: EngineInterface, key: string): Promise<void> {
@@ -1419,7 +1425,7 @@ async function autoOpen($: EngineInterface, key: string): Promise<void> {
   const p = await read($, panel)
   if (p.autoOpenedFor === key) return
   await update($, panel, prev => ({ ...prev, autoOpenedFor: key }))
-  isPaneAsked = false
+  if (!isPaneAsked) isSelfOpened = true
   void $.ui.open({ id: PANE, title: tr().pane })
 }
 
@@ -1566,6 +1572,7 @@ export const register: Register = (on, options) => {
       const at = await $.clock.now()
       await update($, now, () => at)
       isPaneAsked = true
+      isSelfOpened = false
       await $.ui.open({ id: PANE, title: tr().pane })
       return { text: tr().opened }
     }

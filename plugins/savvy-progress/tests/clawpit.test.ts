@@ -206,6 +206,18 @@ test('takeover: the pane in front is never closed, so no tile is left empty', { 
   expect(closes).toEqual([])
 })
 
+test('takeover: a pane the person opened stays when a later auto-open finds it up', { plugins: [CLAWPIT] }, async ($, on) => {
+  const closes: string[] = []
+  setup(on)
+  paneUp(on, false, closes)
+  await $.command.run({ command: 'agents-info', args: 'open' } as never)
+  await spawn($)
+  await takeover($, 'on')
+  await band($)
+  await settle()
+  expect(closes).toEqual([])
+})
+
 test('takeover: a pane opened by /agents-info open stays, even behind another tab', { plugins: [CLAWPIT] }, async ($, on) => {
   const closes: string[] = []
   setup(on)
