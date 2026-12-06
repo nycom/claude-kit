@@ -39,7 +39,7 @@ The main session can need you too. The `sessionNeed` option (string, default `un
 
 ## With clawpit
 
-While the clawpit mod is loaded and has taken over (its `takeover` flag is on), savvy-progress stands down in two places: the band above the prompt draws nothing on the desktop, where clawpit draws its own, and the panel no longer opens by itself. Other surfaces, such as the terminal, keep the band. The auto-open stand-down is session-wide, not per surface (known limit): a terminal attached to the same session gets no auto-open either. The tools, the atoms, the toasts and `/agents-info` keep working.
+While the clawpit mod is loaded and has taken over (its `takeover` flag is on), savvy-progress stands down in two places: the band above the prompt draws nothing on the desktop, where clawpit draws its own, and the panel no longer opens by itself. The terminal, VS Code and mobile keep the band; any other surface is treated as the desktop. A panel that opened by itself before the takeover is closed once it sits as a tab behind another pane; one opened with `/agents-info` stays. The auto-open stand-down is session-wide, not per surface (known limit): a terminal attached to the same session gets no auto-open either. The tools, the atoms, the toasts and `/agents-info` keep working.
 
 ### Atom contract version
 

@@ -160,6 +160,76 @@ test('takeover: the terminal band still draws, only the desktop band stands down
   expect(await band($)).not.toMatch(/agent/)
 })
 
+// A savvy pane the engine lists, as a tab behind another pane or as the one shown; `closes` takes each close asked.
+const paneUp = (on: OnT, isShown: boolean, closes: string[]) => {
+  on('ui.panes', () => ({ value: [{ id: 'savvy-agents', title: 'Agents', isShown, isFocused: false, isPlaced: true }] }) as never)
+  on('ui.close', (_$, e) => (closes.push(e.id), { value: undefined }) as never)
+}
+// The close is asked beside the render, not inside it.
+const settle = async () => { for (let i = 0; i < 50; i++) await Promise.resolve() }
+
+// The test kit mounts only the four known surfaces, so the stand-down on a name outside them is not drawn here.
+test('takeover: the surfaces clawpit leaves to savvy keep the band', { plugins: [CLAWPIT] }, async ($, on) => {
+  setup(on)
+  await takeover($, 'on')
+  await spawn($)
+  for (const surface of ['terminal', 'vscode', 'mobile'] as const) expect(await band($, surface as never)).toMatch(/1 agent/)
+})
+
+test('takeover: a pane opened before it, left as a tab behind another, is closed at the next desktop band', { plugins: [CLAWPIT] }, async ($, on) => {
+  const opens: string[] = []
+  const closes: string[] = []
+  setup(on, opens)
+  paneUp(on, false, closes)
+  await spawn($)
+  expect(opens).toEqual(['savvy-agents'])
+  await band($)
+  await settle()
+  expect(closes).toEqual([])
+  await takeover($, 'on')
+  await band($, 'terminal')
+  await settle()
+  expect(closes).toEqual([])
+  await band($)
+  await settle()
+  expect(closes).toEqual(['savvy-agents'])
+})
+
+test('takeover: the pane in front is never closed, so no tile is left empty', { plugins: [CLAWPIT] }, async ($, on) => {
+  const closes: string[] = []
+  setup(on)
+  paneUp(on, true, closes)
+  await spawn($)
+  await takeover($, 'on')
+  await band($)
+  await settle()
+  expect(closes).toEqual([])
+})
+
+test('takeover: a pane the person opened stays when a later auto-open finds it up', { plugins: [CLAWPIT] }, async ($, on) => {
+  const closes: string[] = []
+  setup(on)
+  paneUp(on, false, closes)
+  await $.command.run({ command: 'agents-info', args: 'open' } as never)
+  await spawn($)
+  await takeover($, 'on')
+  await band($)
+  await settle()
+  expect(closes).toEqual([])
+})
+
+test('takeover: a pane opened by /agents-info open stays, even behind another tab', { plugins: [CLAWPIT] }, async ($, on) => {
+  const closes: string[] = []
+  setup(on)
+  paneUp(on, false, closes)
+  await spawn($)
+  await takeover($, 'on')
+  await $.command.run({ command: 'agents-info', args: 'open' } as never)
+  await band($)
+  await settle()
+  expect(closes).toEqual([])
+})
+
 test('without clawpit loaded: the band draws, the pane auto-opens and the reason is kept', async ($, on) => {
   const opens: string[] = []
   setup(on, opens)
