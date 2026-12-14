@@ -1882,6 +1882,7 @@ export const register: Register = (on, options) => {
 
     const model = usage.model || e.model
     const cap = await compactionOf($)
+    const at = await $.clock.now()
     let wasEnded = false
     const after = await update($, agents, list =>
       list.map((a): AgentRun =>
@@ -1893,6 +1894,8 @@ export const register: Register = (on, options) => {
               effort: typeof e.effort === 'string' ? e.effort : a.effort,
               // A run marked ended that works again (resumed by a message or its own background work) is running.
               status: 'running' as const,
+              // Its work starts again now, as a resumed spawn's does: a tick an older +done run gave its task stays off.
+              startedAt: a.status === 'running' ? a.startedAt : at,
               endedAt: undefined,
               endReason: undefined,
               waiting: undefined,

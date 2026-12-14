@@ -89,3 +89,19 @@ test('a savvy teammate ended by the roster leaves the running count', async ($, 
   await stop($)
   expect(running).toBe(0)
 })
+
+test('a teammate with a +done label ended by the stop reconcile ticks no task', async ($, on) => {
+  setup(on)
+  let done = -1
+  on('state.set', (_$, e, next) => {
+    const s = e as { key?: string; value?: { done?: number } | null }
+    if (s.key === 'flow' && s.value) done = s.value.done ?? 0
+    return next(e)
+  })
+  await $.tool.call({ tool: 'mcp__savvy-progress__progress', title: 'Ship it', total: 2, tasks: [{ title: 'a' }, { title: 'b' }] } as never)
+  await $.agent.spawn({ tool_use_id: 'tu-merger', prompt: '', description: 'a merge', subagentType: 'general-purpose', provider: 'claude', parentModel: 'x', background: true, fork: false, name: 'merger', isTeammate: true } as never)
+  roster = [{ id: 'merger@crew', teammateId: 'merger@crew', status: 'idle', description: 'a merge', type: 'teammate' }]
+  await stop($)
+  expect(await pane($)).not.toContain('1 running')
+  expect(done).toBe(0)
+})

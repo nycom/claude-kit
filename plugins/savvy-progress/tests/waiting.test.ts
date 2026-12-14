@@ -30,7 +30,7 @@ const row = async ($: $T) => {
 }
 
 const host = (on: OnT) => {
-  setup(on)
+  const clock = setup(on)
   roster = []
   runs = []
   on('ui.toast', (_$, e) => (e.text.startsWith('agents:') && (runs = (JSON.parse(e.text.slice(7)) as { value: typeof runs }).value), { value: undefined }))
@@ -39,6 +39,7 @@ const host = (on: OnT) => {
   on('turn.step', async function* (_$, e) {
     return { turnId: e.turnId, index: e.index, answer: '', toolUses: [], usage: { model: 'claude-opus-5-5', input_tokens: 10, output_tokens: 1, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 } } as never
   })
+  return clock
 }
 const work = async ($: $T) => {
   for await (const _ of $.turn.step({ turnId: 'w1', index: 0, model: 'claude-opus-5-5', messageCount: 1, agentId: 'w1' } as never)) void _
@@ -216,13 +217,16 @@ test('a waiting +done worker ended by the stop reconcile ticks its task', async 
 })
 
 test('a resumed worker on a ticked task takes the tick back, as a resumed spawn does', async ($, on) => {
-  host(on)
+  const clock = host(on)
   await plan($)
   await spawn($, 'a fix') // w1, a working stage
   await spawn($, 'a merge') // w2
   await end($, 'w2', 'answer', false)
   await end($, 'w1', 'answer', false)
   expect(await band($)).toContain('1/2')
+  await clock.advance(1_000)
   await work($) // w1 works again
+  expect(await band($)).toContain('0/2')
+  await end($, 'w1', 'answer', false) // and ends with no new merge: the old one's tick stays off
   expect(await band($)).toContain('0/2')
 })
