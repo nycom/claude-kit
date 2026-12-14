@@ -10,19 +10,22 @@ const OPUS = 'claude-opus-5-5'
 const SONNET = 'claude-sonnet-5-5'
 const HAIKU = 'claude-haiku-4-5'
 
-test('windowFor: an agent on the main model reads 100% at its threshold, whatever set the window', () => {
+test('windowFor: an agent on the main model reads against the compaction window, whatever set it', () => {
   for (const source of ['model-default', 'settings', 'clientdata', 'experiment', 'env', 'auto']) {
-    expect(windowFor(OPUS, b(400_000, 367_000, source), OPUS)).toBe(367_000)
+    expect(windowFor(OPUS, b(400_000, 367_000, source), OPUS)).toBe(400_000)
   }
   // The long-window suffix names the same model.
-  expect(windowFor(OPUS, b(400_000, 367_000, 'model-default'), `${OPUS}[1m]`)).toBe(367_000)
+  expect(windowFor(OPUS, b(400_000, 367_000, 'model-default'), `${OPUS}[1m]`)).toBe(400_000)
   // With no main model known, the breakdown's own model stands in.
-  expect(windowFor(OPUS, { ...b(400_000, 367_000, 'model-default'), model: OPUS })).toBe(367_000)
+  expect(windowFor(OPUS, { ...b(400_000, 367_000, 'model-default'), model: OPUS })).toBe(400_000)
+  // Auto-compact off or no threshold: the window is still the one that runs out.
+  expect(windowFor(OPUS, b(400_000, 367_000, 'model-default', false), OPUS)).toBe(400_000)
+  expect(windowFor(OPUS, b(400_000, undefined, 'model-default'), OPUS)).toBe(400_000)
 })
 
-test('windowFor: another model takes only an env window, less the same buffer, never above its own', () => {
-  expect(windowFor(SONNET, b(400_000, 367_000, 'env'), OPUS)).toBe(367_000)
-  expect(windowFor(HAIKU, b(400_000, 367_000, 'env'), OPUS)).toBe(167_000)
+test('windowFor: another model takes only an env window, never above its own', () => {
+  expect(windowFor(SONNET, b(400_000, 367_000, 'env'), OPUS)).toBe(400_000)
+  expect(windowFor(HAIKU, b(400_000, 367_000, 'env'), OPUS)).toBe(200_000)
   // Per-model windows (catalog default, settings, client data, experiment, auto) are the main model's alone.
   for (const source of ['model-default', 'settings', 'clientdata', 'experiment', 'unknown-model', 'auto']) {
     expect(windowFor(SONNET, b(400_000, 367_000, source), OPUS)).toBe(1_000_000)
@@ -31,11 +34,9 @@ test('windowFor: another model takes only an env window, less the same buffer, n
   expect(windowFor(OPUS, b(200_000, 167_000, 'auto'), HAIKU)).toBe(1_000_000)
 })
 
-test('windowFor: no breakdown or auto-compact off keeps the model window', () => {
+test('windowFor: no breakdown keeps the model window', () => {
   expect(windowFor(OPUS)).toBe(1_000_000)
   expect(windowFor(HAIKU, null, HAIKU)).toBe(200_000)
-  expect(windowFor(OPUS, b(400_000, 367_000, 'model-default', false), OPUS)).toBe(1_000_000)
-  expect(windowFor(OPUS, b(400_000, undefined, 'model-default'), OPUS)).toBe(1_000_000)
 })
 
 // The whole path: a spawn reads the host's breakdown, a request's tokens fill the bar against it.
@@ -55,9 +56,27 @@ const run = async ($: Engine, on: On, model: string, parentModel: string, tokens
   return ui
 }
 
-test('a same-model agent at the 400k default compaction threshold draws ctx 100%', async ($, on) => {
+// As clawpit's context dial reads it: the same tokens over the same window, so both show one number.
+test('a same-model agent at the 400k default compaction threshold draws ctx 92%, as clawpit does', async ($, on) => {
   const ui = await run($, on, OPUS, OPUS, 367_000)
-  expect(await ui.find({ type: 'Text', text: /ctx 100%/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /ctx 92%/ })).toBeDefined()
+})
+
+test('an agent that compacts reads its size after at once, not its size before', async ($, on) => {
+  on('session.compact', () => ({ messages: [{ role: 'user', text: 'summary', toolUses: [] }], tokensAfter: 40_000 }) as never)
+  const ui = await run($, on, OPUS, OPUS, 367_000)
+  await $.session.compact({ trigger: 'auto', agentId: 'a1', messages: [{ role: 'user', text: 'all of it', toolUses: [] }] } as never)
+  expect(await ui.find({ type: 'Text', text: /ctx 10%/ })).toBeDefined()
+})
+
+test('a compaction that reports no size, or the main session\'s own, leaves the agent as it was', async ($, on) => {
+  let after: number | undefined
+  on('session.compact', () => ({ messages: [{ role: 'user', text: 'summary', toolUses: [] }], ...(after === undefined ? {} : { tokensAfter: after }) }) as never)
+  const ui = await run($, on, OPUS, OPUS, 367_000)
+  await $.session.compact({ trigger: 'auto', agentId: 'a1', messages: [{ role: 'user', text: 'all of it', toolUses: [] }] } as never)
+  after = 40_000
+  await $.session.compact({ trigger: 'auto', messages: [{ role: 'user', text: 'all of it', toolUses: [] }] } as never)
+  expect(await ui.find({ type: 'Text', text: /ctx 92%/ })).toBeDefined()
 })
 
 test('an agent on another model keeps its own window under a per-model compaction window', async ($, on) => {
