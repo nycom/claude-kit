@@ -193,3 +193,36 @@ test('an in-process teammate listed running at its turn end still ends done', R,
   await end($, 'w1', 'answer', false)
   expect(await row($)).toEqual({ status: 'done', waiting: undefined, endReason: undefined })
 })
+
+const plan = ($: $T) =>
+  $.tool.call({ tool: 'mcp__savvy-progress__progress', title: 'Ship it', total: 2, tasks: [{ title: 'a' }, { title: 'b' }] } as never)
+const band = async ($: $T) => {
+  const ui = await $.ui.mount({ plugin: 'savvy-progress', surface: 'desktop', component: 'AbovePrompt', props: { bodyColumns: 120, hasSurvey: false, maxRows: 5 } as never })
+  const alt = (await ui.findAll({ type: 'Svg' })).map(n => (n as unknown as { props?: { alt?: string } }).props?.alt)[0]
+  await ui.unmount()
+  return alt
+}
+
+test('a waiting +done worker ended by the stop reconcile ticks its task', async ($, on) => {
+  host(on)
+  await plan($)
+  await spawn($, 'a merge') // w1: merge=close+done
+  listed('running')
+  await end($, 'w1', 'answer', false)
+  expect(await band($)).toContain('0/2')
+  roster = []
+  await stop($)
+  expect(await band($)).toContain('1/2')
+})
+
+test('a resumed worker on a ticked task takes the tick back, as a resumed spawn does', async ($, on) => {
+  host(on)
+  await plan($)
+  await spawn($, 'a fix') // w1, a working stage
+  await spawn($, 'a merge') // w2
+  await end($, 'w2', 'answer', false)
+  await end($, 'w1', 'answer', false)
+  expect(await band($)).toContain('1/2')
+  await work($) // w1 works again
+  expect(await band($)).toContain('0/2')
+})

@@ -1210,7 +1210,9 @@ async function endGoneAgents($: EngineInterface): Promise<void> {
       return end ? { ...a, ...end, endedAt: at, blocked: undefined, waiting: undefined, heldDone: true } : a
     }),
   )
-  await updateRealFlow($, f => withRunning(f, after))
+  // A waiting run ended here ticks or finishes the flow as its turn.complete would have.
+  const runs = after.filter(a => ended.has(a.id) && !a.teammateId)
+  await updateRealFlow($, f => withRunning(runs.reduce((g, run) => autoFlow(g, after, run), f), after))
   await retick($)
 }
 
@@ -1912,7 +1914,8 @@ export const register: Register = (on, options) => {
             }, model, modelOf(e.model), a)),
       ),
     )
-    if (wasEnded) await updateRealFlow($, f => withRunning(f, after))
+    // As a resumed spawn does: a task sent back to work loses its tick.
+    if (wasEnded) await updateRealFlow($, f => withRunning(autoFlow(f, after, after.find(a => a.agentId === agentId)), after))
     await retick($)
     return result
   })
