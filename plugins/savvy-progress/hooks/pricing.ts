@@ -55,20 +55,19 @@ export const costOf = (model: string, u: Usage, isRequest: boolean): number => {
 // Haiku 4.5 and the Claude 3 models have a 200K window; the rest, Haiku 5.5 included, 1M.
 const windowOf = (model: string): number => (/haiku-4|claude-3/i.test(model) ? 200_000 : 1_000_000)
 
-// What a bar measures against, so it reads 100% where auto-compact fires. `b` is the main session's
-// /context breakdown, whose `rawMaxTokens` is already the compaction window for every source and whose
-// threshold sits a fixed buffer below it. It holds for an agent on the main session's model; for another
-// model only an `env` window applies (settings, catalog and experiment windows are per model), so the
-// agent's own window less the same buffer. Anything else: the model's own window, as before.
+// What a bar measures against: the compaction window, the one that runs out, as clawpit's context dial reads it,
+// so the two show one number for the same tokens. `b` is the main session's /context breakdown, whose
+// `rawMaxTokens` is that window for every source. It holds for an agent on the main session's model; for
+// another model only an `env` window applies (settings, catalog and experiment windows are per model), never
+// above the agent's own. Anything else: the model's own window.
 export type Compaction = { rawMaxTokens: number; autoCompactThreshold?: number; isAutoCompactEnabled: boolean; autocompactSource: string; model?: string }
 const bareModel = (m: string): string => m.replace(/\[[^\]]*\]/g, '').trim().toLowerCase()
 export const windowFor = (model: string, b?: Compaction | null, mainModel?: string): number => {
   const w = windowOf(model)
-  const t = b?.isAutoCompactEnabled ? b.autoCompactThreshold : undefined
-  if (!b || !t || !b.rawMaxTokens) return w
+  if (!b?.rawMaxTokens) return w
   const main = mainModel || b.model
-  if (main && bareModel(main) === bareModel(model)) return t
-  if (b.autocompactSource === 'env') return Math.max(1, Math.min(w, b.rawMaxTokens) - (b.rawMaxTokens - t))
+  if (main && bareModel(main) === bareModel(model)) return b.rawMaxTokens
+  if (b.autocompactSource === 'env') return Math.min(w, b.rawMaxTokens)
   return w
 }
 

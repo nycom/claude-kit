@@ -265,3 +265,4 @@ session-band.field:Cache.armedSeconds
 - 2026-12-05: savvy-progress 1.7.0 adds the optional `AgentRun.endReason`. No other change; the contract version stays 1.
 - 2026-12-05: session-band 0.2.6: on a resumed session `stats.turn` counts on from the resumed turns, as `stats.total` already counts their cost. No name, field or type changes; the contract version stays 1.
 - 2026-12-06: savvy-progress 1.8.0 adds the optional `AgentRun.parentId` and `Panel.groups`. No other change; the contract version stays 1.
+- 2026-12-14: savvy-progress 1.8.2: `AgentRun.contextMax` is the compaction window (the host's `rawMaxTokens`), no longer the auto-compact threshold below it, so an agent's context reads as clawpit's dial does; after an agent compacts, `contextTokens` is its size after until its next request. No name, field or type changes; the contract version stays 1.

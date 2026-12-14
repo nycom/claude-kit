@@ -1851,6 +1851,17 @@ export const register: Register = (on, options) => {
     return started
   })
 
+  // An agent's compaction empties its window, and its next request is the next reading: until then the
+  // compaction's own size after stands, as clawpit does for the main session. One that reports no size keeps the old one.
+  on('session.compact', async ($, e, next) => {
+    const out = await next(e)
+    const after = out.messages ? out.tokensAfter : undefined
+    if (e.agentId === undefined || after === undefined) return out
+    await update($, agents, list => list.map(a => (a.agentId === e.agentId ? { ...a, contextTokens: after } : a))).catch(() => undefined)
+    await retick($).catch(() => undefined)
+    return out
+  })
+
   // The engine measures after each main turn: the compaction settings are read again when next needed.
   on('session.measure', ($, e, next) => {
     compaction = undefined
