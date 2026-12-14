@@ -1923,8 +1923,9 @@ export const register: Register = (on, options) => {
     if (agentId) {
       // A background run that ends its turn on work of its own (a shell, a monitor) has not handed back:
       // the roster still lists it running here, waiting just after, and completed once it truly ends.
-      // A foreground run is never listed. Checked on Claude Code 2.1.337.
-      const listed = e.reason === 'answer' ? await $.agent.list().then(l => l.find(i => i.id === agentId)?.status, () => undefined) : undefined
+      // A foreground run is never listed. Checked on Claude Code 2.1.337. An in-process teammate is listed
+      // too, but its turn end is its hand-back (its roster entry lags the same way), so it is left out.
+      const listed = e.reason === 'answer' ? await $.agent.list().then(l => l.find(i => i.id === agentId && !i.teammateId)?.status, () => undefined) : undefined
       const isWaiting = listed === 'running' || listed === 'waiting'
       const at = await $.clock.now()
       let wasRunning = false
@@ -1934,8 +1935,10 @@ export const register: Register = (on, options) => {
           wasRunning = a.status === 'running'
           // A run whose steps went unseen still gets the turn's own sum.
           const fallback = a.steps === 0 && e.usage
-          const ended: AgentRun = isWaiting ? { ...a, waiting: true } : {
+          // Still alive: a row marked ended (by the stop reconcile, its resumed steps unseen) is running again.
+          const ended: AgentRun = isWaiting ? { ...a, status: 'running', endedAt: undefined, endReason: undefined, waiting: true } : {
             ...a,
+            waiting: undefined,
             status: e.reason === 'answer' ? ('done' as const) : ('failed' as const),
             endReason: e.reason === 'answer' ? undefined : e.isAborted ? 'aborted' : e.reason,
             endedAt: at,
@@ -1960,6 +1963,7 @@ export const register: Register = (on, options) => {
         }),
       )
       if (wasRunning && !isWaiting) await updateRealFlow($, f => withRunning(autoFlow(f, after, after.find(a => a.agentId === agentId)), after))
+      else if (!wasRunning && isWaiting && after.some(a => a.agentId === agentId)) await updateRealFlow($, f => withRunning(f, after))
       await update($, now, () => at)
       await retick($)
     }

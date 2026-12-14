@@ -1,4 +1,5 @@
 import { expect, test } from 'claude-code/testing'
+import type { Plugin } from 'claude-code/testing'
 import { end, setup, spawn } from './drawing'
 import type { $T, OnT } from './drawing'
 
@@ -7,12 +8,32 @@ import type { $T, OnT } from './drawing'
 // just after, and completed at the turn.complete of its real end; a foreground run is never listed.
 // It resumes under the same id: its next request is a turn.step.
 
-let roster: { id: string; status: string; description: string; type: string }[] = []
+let roster: { id: string; teammateId?: string; status: string; description: string; type: string }[] = []
 const listed = (status: string) => (roster = [{ id: 'w1', status, description: 'fix tests', type: 'general-purpose' }])
+
+// The agents atom as a reader sees it (stopped.test.ts does the same).
+let runs: { status: string; waiting?: true; endReason?: string }[] = []
+const READER: Plugin = {
+  name: 'reader',
+  register(on) {
+    on('prompt.submit', async ($, e, next) => {
+      if (e.text === 'read agents') $.ui.toast(`agents:${JSON.stringify(await $.state.get({ plugin: 'savvy-progress', key: 'agents' } as never))}`)
+      return next(e)
+    })
+  },
+}
+const R = { plugins: [READER] }
+const row = async ($: $T) => {
+  await $.prompt.submit({ text: 'read agents', origin: { kind: 'task-notification' }, wait: false } as never)
+  const [r] = runs
+  return { status: r?.status, waiting: r?.waiting, endReason: r?.endReason }
+}
 
 const host = (on: OnT) => {
   setup(on)
   roster = []
+  runs = []
+  on('ui.toast', (_$, e) => (e.text.startsWith('agents:') && (runs = (JSON.parse(e.text.slice(7)) as { value: typeof runs }).value), { value: undefined }))
   on('agent.list', () => ({ value: roster }) as never)
   on('classic.Stop', () => ({}))
   on('turn.step', async function* (_$, e) {
@@ -111,4 +132,64 @@ test("a savvy worker's running count holds while it waits, and comes back when a
   expect(running.at(-1)).toBe(0)
   await work($)
   expect(running.at(-1)).toBe(1)
+})
+
+test('the waiting field is set while it waits and cleared when it works again or ends', R, async ($, on) => {
+  host(on)
+  await spawn($, 'fix tests')
+  listed('waiting') // the roster may already say waiting at the turn end
+  await end($, 'w1', 'answer', false)
+  expect(await row($)).toEqual({ status: 'running', waiting: true, endReason: undefined })
+  await work($)
+  expect(await row($)).toEqual({ status: 'running', waiting: undefined, endReason: undefined })
+  listed('running')
+  await end($, 'w1', 'answer', false)
+  expect((await row($)).waiting).toBe(true)
+  listed('completed') // its real end, no step between
+  await end($, 'w1', 'answer', false)
+  expect(await row($)).toEqual({ status: 'done', waiting: undefined, endReason: undefined })
+})
+
+test('a waiting run that is aborted ends failed with the field cleared, roster or not', R, async ($, on) => {
+  host(on)
+  await spawn($, 'fix tests')
+  listed('running')
+  await end($, 'w1', 'answer', false)
+  await $.turn.complete({ reason: 'aborted', answer: '', durationMs: 0, isAborted: true, turnId: 'w1', agentId: 'w1' } as never)
+  expect(await row($)).toEqual({ status: 'failed', waiting: undefined, endReason: 'aborted' })
+})
+
+test('the stop reconcile clears the field when it ends a waiting run', R, async ($, on) => {
+  host(on)
+  await spawn($, 'fix tests')
+  listed('running')
+  await end($, 'w1', 'answer', false)
+  listed('killed')
+  await stop($)
+  expect(await row($)).toEqual({ status: 'failed', waiting: undefined, endReason: 'killed' })
+})
+
+test('a run marked ended that the roster still lists at its turn end is running and waiting again', R, async ($, on) => {
+  const running: number[] = []
+  on('state.set', (_$, e, next) => {
+    const s = e as { key?: string; value?: { running?: number } | null }
+    if (s.key === 'flow' && s.value) running.push(s.value.running ?? 0)
+    return next(e)
+  })
+  host(on)
+  await spawn($, 'fix tests', 'savvy-medium')
+  await end($, 'w1', 'answer', false) // not listed: ended done
+  expect(running.at(-1)).toBe(0)
+  listed('running') // alive after all, its steps unseen
+  await end($, 'w1', 'answer', false)
+  expect(await row($)).toEqual({ status: 'running', waiting: true, endReason: undefined })
+  expect(running.at(-1)).toBe(1)
+})
+
+test('an in-process teammate listed running at its turn end still ends done', R, async ($, on) => {
+  host(on)
+  await spawn($, 'fix tests')
+  roster = [{ id: 'w1', teammateId: 'w1@crew', status: 'running', description: 'fix tests', type: 'teammate' }]
+  await end($, 'w1', 'answer', false)
+  expect(await row($)).toEqual({ status: 'done', waiting: undefined, endReason: undefined })
 })
