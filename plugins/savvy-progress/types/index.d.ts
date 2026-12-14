@@ -66,6 +66,9 @@ export type AgentRun = {
   blocked?: string
   /** An ended run held in Running, with its done or failed pose, until the user's next prompt. */
   heldDone?: boolean
+  /** A running run whose turn ended while its own background work (a shell, a monitor) still runs: it has not
+   *  handed back yet. Cleared when it works again or ends. */
+  waiting?: true
   /** Why a failed run ended: the host's turn.complete reason (`aborted`, `error` or `refusal`), or `killed`
    *  for a teammate the roster reports killed. Set only with status `failed`; `aborted` and `killed` are drawn as stopped. */
   endReason?: string

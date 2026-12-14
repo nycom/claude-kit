@@ -1189,13 +1189,14 @@ async function finishTask($: EngineInterface, isIt: (t: BackgroundTask) => boole
 // A teammate in a pane of its own runs no loop here (its agentId is its address), so no turn.step
 // or turn.complete ever reaches its row (#57). Its roster entry is what says it finished: idle once
 // its task is done, then gone when the team ends. An in-process one already ends by turn.complete.
-async function endGoneTeammates($: EngineInterface): Promise<void> {
-  const loose = (await read($, agents)).filter(a => a.status === 'running' && a.teammateId)
+// A run left waiting on its own background work ends the same way, should its last turn.complete be missed.
+async function endGoneAgents($: EngineInterface): Promise<void> {
+  const loose = (await read($, agents)).filter(a => a.status === 'running' && (a.teammateId || a.waiting))
   if (!loose.length) return
   const roster = await $.agent.list()
   const ended = new Map<string, Pick<AgentRun, 'status' | 'endReason'>>()
   for (const a of loose) {
-    const info = roster.find(i => i.teammateId === a.teammateId)
+    const info = roster.find(i => (a.teammateId ? i.teammateId === a.teammateId : i.id === a.agentId))
     // shortcut: an idle teammate woken again by a message stays ended; reopen it here if that matters.
     if (!info || info.status === 'idle' || info.status === 'completed') ended.set(a.id, { status: 'done', endReason: undefined })
     else if (info.status === 'failed' || info.status === 'killed') ended.set(a.id, { status: 'failed', endReason: info.status === 'killed' ? 'killed' : undefined })
@@ -1206,7 +1207,7 @@ async function endGoneTeammates($: EngineInterface): Promise<void> {
     list.map((a): AgentRun => {
       const end = a.status === 'running' ? ended.get(a.id) : undefined
       // Held in Running with its pose until the user's next prompt, as a turn.complete would.
-      return end ? { ...a, ...end, endedAt: at, blocked: undefined, heldDone: true } : a
+      return end ? { ...a, ...end, endedAt: at, blocked: undefined, waiting: undefined, heldDone: true } : a
     }),
   )
   await updateRealFlow($, f => withRunning(f, after))
@@ -1742,7 +1743,7 @@ export const register: Register = (on, options) => {
     // A stop without a /status block keeps the last one.
     const block = statusOf(e.last_assistant_message ?? '')
     if (block) await update($, status, () => block).catch(() => undefined)
-    await endGoneTeammates($).catch(err => $.ui.log(`savvy-progress: teammate reconcile failed: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' }))
+    await endGoneAgents($).catch(err => $.ui.log(`savvy-progress: roster reconcile failed: ${err instanceof Error ? err.message : String(err)}`, { to: 'debug' }))
     if (!e.background_tasks) return result
     // An absent list means the engine did not say, not that there are none: shells and monitors
     // still reconcile, crons and wakeups are left as they are.
@@ -1879,16 +1880,20 @@ export const register: Register = (on, options) => {
 
     const model = usage.model || e.model
     const cap = await compactionOf($)
-    await update($, agents, list =>
+    let wasEnded = false
+    const after = await update($, agents, list =>
       list.map((a): AgentRun =>
         a.agentId !== agentId
           ? a
-          : withModel({
+          : ((wasEnded = a.status !== 'running'),
+            withModel({
               ...a,
               effort: typeof e.effort === 'string' ? e.effort : a.effort,
+              // A run marked ended that works again (resumed by a message or its own background work) is running.
               status: 'running' as const,
               endedAt: undefined,
               endReason: undefined,
+              waiting: undefined,
               contextTokens:
                 (usage.input_tokens || 0) +
                 (usage.cache_read_input_tokens || 0) +
@@ -1904,9 +1909,10 @@ export const register: Register = (on, options) => {
                 (usage.cache_creation_input_tokens || 0),
               costUsd: a.costUsd + costOf(model, usage, true),
               steps: a.steps + 1,
-            }, model, modelOf(e.model), a),
+            }, model, modelOf(e.model), a)),
       ),
     )
+    if (wasEnded) await updateRealFlow($, f => withRunning(f, after))
     await retick($)
     return result
   })
@@ -1915,6 +1921,11 @@ export const register: Register = (on, options) => {
     const agentId = e.agentId
     if (!agentId && (await read($, mainTurn))) await update($, mainTurn, () => false)
     if (agentId) {
+      // A background run that ends its turn on work of its own (a shell, a monitor) has not handed back:
+      // the roster still lists it running here, waiting just after, and completed once it truly ends.
+      // A foreground run is never listed. Checked on Claude Code 2.1.337.
+      const listed = e.reason === 'answer' ? await $.agent.list().then(l => l.find(i => i.id === agentId)?.status, () => undefined) : undefined
+      const isWaiting = listed === 'running' || listed === 'waiting'
       const at = await $.clock.now()
       let wasRunning = false
       const after = await update($, agents, list =>
@@ -1923,7 +1934,7 @@ export const register: Register = (on, options) => {
           wasRunning = a.status === 'running'
           // A run whose steps went unseen still gets the turn's own sum.
           const fallback = a.steps === 0 && e.usage
-          const ended: AgentRun = {
+          const ended: AgentRun = isWaiting ? { ...a, waiting: true } : {
             ...a,
             status: e.reason === 'answer' ? ('done' as const) : ('failed' as const),
             endReason: e.reason === 'answer' ? undefined : e.isAborted ? 'aborted' : e.reason,
@@ -1945,10 +1956,10 @@ export const register: Register = (on, options) => {
                 }
               : {}),
           }
-          return fallback ? withModel(ended, ended.model, a) : ended
+          return fallback && !isWaiting ? withModel(ended, ended.model, a) : ended
         }),
       )
-      if (wasRunning) await updateRealFlow($, f => withRunning(autoFlow(f, after, after.find(a => a.agentId === agentId)), after))
+      if (wasRunning && !isWaiting) await updateRealFlow($, f => withRunning(autoFlow(f, after, after.find(a => a.agentId === agentId)), after))
       await update($, now, () => at)
       await retick($)
     }
