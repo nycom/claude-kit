@@ -1658,6 +1658,16 @@ export const register: Register = (on, options) => {
     return { result: matched ? 'ok' : `ignored: no panel row for agent ${agentId}` }
   })
 
+  // A workflow agent's structured answer. `ok: false` (a merge it rejected) keeps its +done stage from ticking
+  // the task; its last answer decides. Marked before the call runs, as the host may end the turn on it; the call
+  // itself goes on untouched, and a failed write never fails it.
+  on('tool.call', { tool: 'StructuredOutput' as never }, async ($, e, next) => {
+    const { agentId, ok } = e as unknown as { agentId?: string; ok?: unknown }
+    const notOk = ok === false || undefined
+    if (agentId) await update($, agents, list => list.map(a => (a.agentId === agentId ? { ...a, notOk } : a))).catch(() => undefined)
+    return next(e)
+  })
+
   // sessionNeed ask (or both): the main session's AskUserQuestion is its need while the dialog is up.
   // unasked and off observe nothing. A subagent's question, or a dialog a plugin raised (its $.ui.ask), is not it.
   if (options.sessionNeed === 'ask' || options.sessionNeed === 'both')
@@ -1824,6 +1834,8 @@ export const register: Register = (on, options) => {
           ...(started.teammateId && { teammateId: started.teammateId }),
           // A helper a worker started: drawn under that worker (#26). A resumed run keeps the parent it had.
           ...((e.parentAgentId || earlier?.parentId) && { parentId: e.parentAgentId || earlier?.parentId }),
+          // A resumed run keeps a rejected answer's mark until its next structured answer.
+          ...(earlier?.notOk && { notOk: true as const }),
           type: e.subagentType,
           description: oneLine(e.description),
           model,

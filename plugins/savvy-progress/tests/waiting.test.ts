@@ -216,6 +216,19 @@ test('a waiting +done worker ended by the stop reconcile ticks its task', async 
   expect(await band($)).toContain('1/2')
 })
 
+test('a waiting merge that answered ok: false ticks nothing when the stop reconcile ends it', async ($, on) => {
+  host(on)
+  on('tool.call', { tool: 'StructuredOutput' as never }, () => ({ result: 'accepted' }) as never)
+  await plan($)
+  await spawn($, 'a merge') // w1
+  await $.tool.call({ tool: 'StructuredOutput', agentId: 'w1', ok: false } as never)
+  listed('running')
+  await end($, 'w1', 'answer', false)
+  roster = []
+  await stop($)
+  expect(await band($)).toContain('0/2')
+})
+
 test('a resumed worker on a ticked task takes the tick back, as a resumed spawn does', async ($, on) => {
   const clock = host(on)
   await plan($)
