@@ -6,8 +6,8 @@ import type { $T, OnT } from './drawing'
 
 // One request: 40k fresh input, 2k output, 120k read again from the cache, 8k written to it.
 const USAGE = { model: 'claude-opus-5-5', input_tokens: 40_000, output_tokens: 2_000, cache_read_input_tokens: 120_000, cache_creation_input_tokens: 8_000 }
-// Opus 5.5 per million: 4 in, 20 out, 0.2 cache read, 8 cache write.
-const COST = (40_000 * 4 + 2_000 * 20 + 120_000 * 0.2 + 8_000 * 8) / 1e6 // 0.288
+// Opus 5.5 per million: 4 in, 20 out, 0.2 cache read, 5 for a cache write (5-minute: the usage gives no lifetime).
+const COST = (40_000 * 4 + 2_000 * 20 + 120_000 * 0.2 + 8_000 * 5) / 1e6 // 0.264
 
 const answers = (on: OnT) =>
   on('turn.step', async function* (_$, e) {
@@ -45,8 +45,8 @@ test('token total: two requests add input, output and cache writes; cache reads 
   expect(Math.abs(a.costUsd - 2 * COST)).toBeLessThan(5e-7) // cache reads are still priced
   expect(a.steps).toBe(2)
   const compact = await drawCompact($)
-  expect(compact).toContain('≈$0.58 · 100k · ')
-  expect(compact).toContain('≈$0.58, 100k tokens, ')
+  expect(compact).toContain('≈$0.53 · 100k · ')
+  expect(compact).toContain('≈$0.53, 100k tokens, ')
 })
 
 test('token total: a turn whose steps went unseen takes the turn sum without cache reads', async ($, on) => {

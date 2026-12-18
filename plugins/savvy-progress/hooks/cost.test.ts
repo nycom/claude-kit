@@ -2,10 +2,11 @@ import type { On } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 import type { Engine } from 'claude-code/testing'
 
+import { costOf } from './pricing'
+import type { Usage } from './pricing'
+
 const PLUGIN = 'savvy-progress'
 const pane = { title: '', isFocused: false, bodyColumns: 60, placement: 'dock', scroll: { offset: 0, bodyRows: 30 }, view: {} } as const
-
-type Usage = { input_tokens: number; output_tokens: number; cache_read_input_tokens: number; cache_creation_input_tokens: number }
 
 // One worker on `model`, known to the panel before any usage arrives; `request` is
 // what each of its model requests reports.
@@ -31,9 +32,9 @@ const shows = async ($: Engine, text: RegExp) => {
   return ui.find({ type: 'Text', text })
 }
 
-// List prices in USD per million tokens, cache writes at the 1-hour rate: a turn of
-// 1M input, 1M output, 2M cache read and 1M cache write costs input + output + 2 × read + write.
-const TURN: Usage = { input_tokens: 1e6, output_tokens: 1e6, cache_read_input_tokens: 2e6, cache_creation_input_tokens: 1e6 }
+// List prices in USD per million tokens: a turn of 1M input, 1M output, 2M cache read and 1M cache write
+// that the usage marks one-hour costs input + output + 2 × read + the 1-hour write.
+const TURN: Usage = { input_tokens: 1e6, output_tokens: 1e6, cache_read_input_tokens: 2e6, cache_creation_input_tokens: 1e6, ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 1e6 }
 const PRICED: readonly (readonly [model: string, shown: string])[] = [
   ['claude-fable-5-1', '$80.5'], // 10 + 50 + 2 × 0.25 + 20
   ['claude-fable-5', '$82.0'], // 10 + 50 + 2 × 1 + 20
@@ -48,7 +49,7 @@ const PRICED: readonly (readonly [model: string, shown: string])[] = [
 ]
 
 for (const [model, shown] of PRICED) {
-  test(`cost: a turn on ${model} shows ≈${shown}`, async ($, on) => {
+  test(`cost: a turn on ${model} with one-hour cache writes shows ≈${shown}`, async ($, on) => {
     await worker($, on, model)
     await ($.turn.complete as (e: unknown) => Promise<unknown>)({ agentId: 'a1', reason: 'answer', answer: 'ok', usage: { model, ...TURN } })
 
@@ -62,15 +63,33 @@ const LONG: Usage = { input_tokens: 20_000, output_tokens: 10_000, cache_read_in
 test('cost: a Haiku 5.5 request over 100K prompt tokens pays the long-prompt prices', async ($, on) => {
   await worker($, on, 'claude-haiku-5-5', LONG)
   await step($, 'claude-haiku-5-5')
-  // (20K × 0.50 + 10K × 2.50 + 50K × 0.05 + 50K × 1.00) / 1M = 0.0875; at the short-prompt prices it is 0.0175.
-  expect(await shows($, /≈\$0\.09 /)).toBeDefined()
+  // (20K × 0.50 + 10K × 2.50 + 50K × 0.05 + 50K × 0.625) / 1M = 0.06875; at the short-prompt prices it is 0.01375.
+  expect(await shows($, /≈\$0\.07 /)).toBeDefined()
 })
 
 test('cost: Haiku 4.5 has one price whatever the prompt length', async ($, on) => {
   await worker($, on, 'claude-haiku-4-5', LONG)
   await step($, 'claude-haiku-4-5')
-  // (20K × 1 + 10K × 5 + 50K × 0.10 + 50K × 2) / 1M = 0.175
-  expect(await shows($, /≈\$0\.1[78] /)).toBeDefined()
+  // (20K × 1 + 10K × 5 + 50K × 0.10 + 50K × 1.25) / 1M = 0.1375
+  expect(await shows($, /≈\$0\.14 /)).toBeDefined()
+})
+
+// One Opus 5.5 request: 40K input, 2K output, 120K cache read, 8K cache write. Per million: 4 in, 20 out, 0.20 read, 5 for a 5-minute write, 8 for a 1-hour one.
+const REQUEST: Usage = { input_tokens: 40_000, output_tokens: 2_000, cache_read_input_tokens: 120_000, cache_creation_input_tokens: 8_000 }
+const near = (got: number, want: number) => expect(Math.abs(got - want)).toBeLessThan(5e-7)
+
+test('cost: an agent pays the 5-minute rate for its cache writes, the 1-hour rate for the part the usage marks one-hour', async () => {
+  near(costOf('claude-opus-5-5', REQUEST, true), 0.264) // no split: 8K × 5; at the 1-hour rate it was 0.288
+  near(costOf('claude-opus-5-5', { ...REQUEST, ephemeral_5m_input_tokens: 6_000, ephemeral_1h_input_tokens: 2_000 }, true), 0.27) // 6K × 5 + 2K × 8
+  near(costOf('claude-opus-5-5', { ...REQUEST, ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 2_000 }, true), 0.27) // the unmarked 6K is 5-minute, as /cost prices it
+  near(costOf('claude-opus-5-5', { ...REQUEST, ephemeral_5m_input_tokens: 0, ephemeral_1h_input_tokens: 9_000 }, true), 0.288) // never more than the whole
+})
+
+test('cost: a request that marks part of its cache writes one-hour shows the split price', async ($, on) => {
+  await worker($, on, 'claude-opus-5-5', { ...REQUEST, ephemeral_5m_input_tokens: 6_000, ephemeral_1h_input_tokens: 2_000 })
+  await step($, 'claude-opus-5-5')
+  // 6K × 5 + 2K × 8 on top of 0.224: 0.270; all at the 1-hour rate it was 0.288.
+  expect(await shows($, /≈\$0\.27 /)).toBeDefined()
 })
 
 // The context bar: 130K tokens are 13% of Haiku 5.5's 1M window and 65% of Haiku 4.5's 200K.

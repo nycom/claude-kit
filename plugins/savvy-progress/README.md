@@ -19,7 +19,7 @@ It ends by itself and puts back the flow and agents that were showing before. St
 
 If savvy does not finish starting (registering a tool or the command fails), its tools or `/agents-info` may be missing. The error goes to the debug log on every attempt and to a toast once until a start works, and savvy tries again with the next prompt, spawn or `/agents-info`.
 
-Cost is a rough estimate from token counts and a built-in per-model price table (`PRICES` in `hooks/pricing.ts`, list prices as of 2026-10-10), not a bill. Cache writes are priced at the 1-hour rate, which is what Claude Code writes on a subscription; a session that writes 5-minute entries is overestimated there.
+Cost is a rough estimate from token counts and a built-in per-model price table (`PRICES` in `hooks/pricing.ts`, list prices as of 2026-10-10), not a bill. Subagents normally write 5-minute cache entries, so cache writes are priced at the 5-minute rate (1.25x input); the part Claude Code reports as written for an hour is priced at the 1-hour rate (2x input). Where Claude Code does not report it, an agent on a 1-hour cache is underestimated there.
 
 ## Attention flags
 

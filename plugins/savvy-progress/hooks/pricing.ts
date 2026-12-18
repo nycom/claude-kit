@@ -1,12 +1,12 @@
 // Model ids, prices and context windows: what a run's cost and context bar are read from.
 import type { AgentRun } from '../types'
 
-// USD per million tokens: input, output, cache read, cache write. The first row that
-// matches a model id wins, so a release sits above its family.
-// The engine reports tokens, not money, so the panel's cost is an estimate. It reports
-// one cache-write count with no split by lifetime; writes are priced at the 1-hour
-// rate (2x input), which is what Claude Code writes on a subscription.
+// USD per million tokens: input, output, cache read, and a cache write at the 1-hour rate (2x input).
+// The first row that matches a model id wins, so a release sits above its family.
+// The engine reports tokens, not money, so the panel's cost is an estimate.
 type Price = [input: number, output: number, cacheRead: number, cacheWrite: number]
+// A cache write at the 5-minute rate, as a multiple of the input price: the same on every model.
+const FIVE_MINUTE_WRITE = 1.25
 
 const PRICES: [RegExp, Price][] = [
   [/(fable|mythos)-5-1/, [10, 50, 0.25, 20]],
@@ -30,6 +30,10 @@ export type Usage = {
   output_tokens: number
   cache_read_input_tokens: number
   cache_creation_input_tokens: number
+  // The parts of the cache writes made for 5 minutes and for 1 hour, where the host reports them:
+  // read through this type, as older hosts' types have no such fields.
+  ephemeral_5m_input_tokens?: number
+  ephemeral_1h_input_tokens?: number
 }
 
 const priceOf = (model: string, prompt: number): Price => {
@@ -40,14 +44,21 @@ const priceOf = (model: string, prompt: number): Price => {
 
 // `isRequest` says the usage is one model request, which is what a prompt-length price
 // is set by; a turn's sum is priced at the model's ordinary prices.
+// Only agents are priced here: the main session's cost is the host's own. An agent writes
+// 5-minute entries unless it asks for 1-hour ones, so only the part the usage marks 1-hour
+// (never more than the whole) pays the 1-hour rate; the rest, a write with no lifetime
+// included, pays the 5-minute rate, as /cost prices it.
 export const costOf = (model: string, u: Usage, isRequest: boolean): number => {
   const prompt = isRequest ? (u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0) : 0
   const [i, o, r, w] = priceOf(model, prompt)
+  const writes = u.cache_creation_input_tokens || 0
+  const hour = Math.min(u.ephemeral_1h_input_tokens || 0, writes)
   return (
     ((u.input_tokens || 0) * i +
       (u.output_tokens || 0) * o +
       (u.cache_read_input_tokens || 0) * r +
-      (u.cache_creation_input_tokens || 0) * w) /
+      (writes - hour) * i * FIVE_MINUTE_WRITE +
+      hour * w) /
     1e6
   )
 }
