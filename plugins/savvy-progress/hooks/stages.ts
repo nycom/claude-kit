@@ -51,9 +51,9 @@ export const briefFor = (e: SpawnLike, f: Flow | null, mode: unknown): string =>
 }
 
 // Labels move the bar on their own: "<task> <word> ...". The words come from the `stages` option, entries
-// "word=phase[+done][+finish]": `+done` counts the task done when such an agent answers, `+finish` finishes
-// the flow when an agent whose last word it is answers after every task is done. Only labels that name a
-// planned task move it; a coordinator call still overwrites.
+// "word=phase[+done][+finish]": `+done` counts the task done when such an agent answers, unless its structured
+// answer said ok: false; `+finish` finishes the flow when an agent whose last word it is answers after every
+// task is done. Only labels that name a planned task move it; a coordinator call still overwrites.
 type Stage = { phase: Phase; isDone: boolean; isFinish: boolean }
 let stages: Record<string, Stage> = {}
 export let stageEntries: string[] = []
@@ -105,14 +105,14 @@ export const autoFlow = (f: Flow | null, list: AgentRun[], run: AgentRun | undef
   // A file flow counts its checked boxes only: an agent that ends can neither lift nor finish it.
   if (f.source) return f
   // A ticked title stays ticked after its agent leaves the list. A +done agent still listed ticks only
-  // if no work on its task started after it ended.
+  // if no work on its task started after it ended and its structured answer did not say ok: false.
   const isRedone = (task: string, since: number) =>
     list.some(a => {
       const at = stageOf(titles, a.description)
       return at?.task === task && isWorkStage(at.word) && a.startedAt > since
     })
   const ticked = list.filter(a => {
-    const at = a.status === 'done' ? stageOf(titles, a.description) : undefined
+    const at = a.status === 'done' && !a.notOk ? stageOf(titles, a.description) : undefined
     return at && stages[at.word]?.isDone && !isRedone(at.task, a.endedAt ?? Infinity)
   })
   const merged = new Set([...(f.doneTitles ?? []), ...ticked.map(a => stageOf(titles, a.description)?.task)])

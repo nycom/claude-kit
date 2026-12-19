@@ -6,7 +6,7 @@ The names and shapes other plugins, skills and forks build on. Contract version 
 
 What guards it:
 
-- `plugins/savvy-progress/tests/contract.test.ts`: tools, params, tiers, default stage words, the label rule, the contract version, and every atom key with the fields a scripted run fills. Eight optional fields need a run of their own and are pinned by the types and their own tests: `AgentRun.teammateId` (`teammates.test.ts`), `AgentRun.endReason` (`stopped.test.ts`), `AgentRun.waiting` (`waiting.test.ts`), `AgentRun.parentId` and `Panel.groups` (`nesting.test.ts`), `Flow.source` (`watch.test.ts`), `BackgroundTask.endedAt` and `lastAt` (`background.test.ts`). `theme` is pinned by `theme.test.ts`.
+- `plugins/savvy-progress/tests/contract.test.ts`: tools, params, tiers, default stage words, the label rule, the contract version, and every atom key with the fields a scripted run fills. Nine optional fields need a run of their own and are pinned by the types and their own tests: `AgentRun.teammateId` (`teammates.test.ts`), `AgentRun.endReason` (`stopped.test.ts`), `AgentRun.waiting` (`waiting.test.ts`), `AgentRun.notOk` (`rejected-merge.test.ts`), `AgentRun.parentId` and `Panel.groups` (`nesting.test.ts`), `Flow.source` (`watch.test.ts`), `BackgroundTask.endedAt` and `lastAt` (`background.test.ts`). `theme` is pinned by `theme.test.ts`.
 - `plugins/savvy-progress/tests/defaults.test.ts`: the exact registration text at default options.
 - `.github/scripts/contract.sh`: the settings below against `plugin.json`, and the default stage words in code against `plugin.json`.
 - `.github/scripts/registered.sh`: the tools and commands each mod registers, on the newest pinned Claude Code.
@@ -69,7 +69,7 @@ An agent's label is its Agent tool `description`, written `<task> <verb>`:
 
 - A label belongs to a task when it equals the task title or starts with `title + ' '`. The longest title wins.
 - The stage word is the word right after the title. It moves the phase forward, never back.
-- `+done`: when an agent whose stage word has `+done` ends `done`, its task ticks done, unless a work-stage agent on the same task started after it ended.
+- `+done`: when an agent whose stage word has `+done` ends `done`, its task ticks done, unless a work-stage agent on the same task started after it ended, or (since savvy-progress 1.8.5) its last structured answer carried `ok: false` (`AgentRun.notOk`).
 - `+finish` reads the label's last word. The flow finishes when such an agent ends `done`, every task is done, and no finishing or task-matching agent is still running. So `<n> docs` finishes the flow; `<n> docs validate` does not.
 
 The default words are the `stages` default above: `implement`, `review`, `fix`, `validate`, `recheck`, `merge`, `docs`.
@@ -91,10 +91,11 @@ The default words are the `stages` default above: `implement`, `review`, `fix`, 
 Plugin state under `savvy-progress` (types in `plugins/savvy-progress/types/index.d.ts`):
 
 - `flow`: `Flow | null`: `title, total, done, running, phase, isFinished, tasks[{title, tier, after[], model?, effort?}], doneTitles?, source?`
-- `agents`: `AgentRun[]`, the last 200: `id, agentId?, teammateId?, type, description, model, modelFamily?, modelVersion?, modelLong?, effort?, status (running, done, failed), startedAt, endedAt?, contextTokens, contextMax, tokens, costUsd, steps, round, stepDone?, stepTotal?, stepNote?, failedAttempts?, failNote?, failLine?, blocked?, heldDone?, endReason?, parentId?, waiting?`
+- `agents`: `AgentRun[]`, the last 200: `id, agentId?, teammateId?, type, description, model, modelFamily?, modelVersion?, modelLong?, effort?, status (running, done, failed), startedAt, endedAt?, contextTokens, contextMax, tokens, costUsd, steps, round, stepDone?, stepTotal?, stepNote?, failedAttempts?, failNote?, failLine?, blocked?, heldDone?, endReason?, parentId?, waiting?, notOk?`
   - `costUsd` is US dollars, an estimate from token counts. `tokens` leaves out cache reads.
   - `parentId` (since savvy-progress 1.8.0) is the `agentId` of the agent whose loop spawned this run, from the spawn's `parentAgentId`. Absent when the main loop spawned it, and on runs from older builds.
   - `waiting` (since savvy-progress 1.8.3) is `true` on a `running` run whose turn ended while the host still lists it (its own background work, a shell or a monitor, runs on): it has not handed back. It clears when the run works again or ends. Absent on every other run and on runs from older builds.
+  - `notOk` (since savvy-progress 1.8.5) is `true` on a run whose last structured answer, the `StructuredOutput` call a workflow agent answers with, carried `ok: false`, as a merge agent's does when it rejects the merge. Such a run's `+done` stage ticks nothing. A later structured answer without `ok: false` clears it; it stays through a resume until then. Absent on every other run and on runs from older builds.
   - `endReason` (since savvy-progress 1.7.0) says why a `failed` run ended: `aborted` whenever the host marks the turn aborted, else its `turn.complete` reason (`error` or `refusal`), or `killed` for a teammate the roster reports killed. Absent on other runs, on a teammate the roster reports failed, on a run that works again, and on runs from older builds. The status stays `failed`; savvy draws `aborted` and `killed` as stopped.
 - `background`: `BackgroundTask[]`: `id, kind (shell, monitor, cron, wakeup), text, status (running, scheduled, done, failed), startedAt, endedAt?, schedule?, nextAt?, lastAt?`
 - `need`: `{ text, since, source: ask | tool } | null`
@@ -218,6 +219,7 @@ savvy-progress.field:AgentRun.heldDone
 savvy-progress.field:AgentRun.endReason
 savvy-progress.field:AgentRun.parentId
 savvy-progress.field:AgentRun.waiting
+savvy-progress.field:AgentRun.notOk
 savvy-progress.field:BackgroundTask.id
 savvy-progress.field:BackgroundTask.kind
 savvy-progress.field:BackgroundTask.text
@@ -270,3 +272,4 @@ session-band.field:Cache.armedSeconds
 - 2026-12-14: savvy-progress 1.8.2: `AgentRun.contextMax` is the compaction window (the host's `rawMaxTokens`), no longer the auto-compact threshold below it, so an agent's context reads as clawpit's dial does; after an agent compacts, `contextTokens` is its size after until its next request. No name, field or type changes; the contract version stays 1.
 - 2026-12-14: savvy-progress 1.8.3 adds the optional `AgentRun.waiting`: a subagent that ends its turn while waiting on its own background work stays `running` instead of turning `done`. No other change; the contract version stays 1.
 - 2026-12-19: savvy-progress 1.8.4: `AgentRun.costUsd` prices an agent's cache writes at the 5-minute rate (1.25x input) instead of the 1-hour rate (2x); the part the host reports as written for an hour keeps the 1-hour rate. Values only: no name, field, type or unit changes; the contract version stays 1.
+- 2026-12-19: savvy-progress 1.8.5 adds the optional `AgentRun.notOk`, and the `+done` rule gains one exception: an agent whose last structured answer carried `ok: false`, as a rejected merge's does, no longer ticks its task. Stage words, labels and every other name are unchanged; the contract version stays 1.

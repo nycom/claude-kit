@@ -72,6 +72,10 @@ export type AgentRun = {
   /** Why a failed run ended: the host's turn.complete reason (`aborted`, `error` or `refusal`), or `killed`
    *  for a teammate the roster reports killed. Set only with status `failed`; `aborted` and `killed` are drawn as stopped. */
   endReason?: string
+  /** The run's last structured answer (the `StructuredOutput` call a workflow agent answers with) carried `ok: false`, as a
+   *  merge agent's does when it rejects the merge: its `+done` stage ticks nothing. A later structured answer without it clears it;
+   *  it stays through a resume until then. */
+  notOk?: true
 }
 
 /** Background work that is not a subagent: shells and monitors run, crons and wakeups wait. */
