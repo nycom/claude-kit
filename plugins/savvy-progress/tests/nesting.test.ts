@@ -109,11 +109,11 @@ test('the parent row shows its subtree roll-up apart from its own; the totals co
   await work($, 'w1')
   await work($, 'w2')
   const t = texts(await drawn($))
-  // Own: one request, ≈$0.29; the tree: both, ≈$0.58 and 100k tokens.
-  expect(t).toContain('≈$0.29')
-  expect(t).toContain('tree ≈$0.58 · 100k')
-  // The header totals: 0.58, not 0.86 (the roll-up added again).
-  expect(t).toMatch(/2 running · ≈\$0\.58/)
+  // Own: one request, ≈$0.26; the tree: both, ≈$0.53 and 100k tokens.
+  expect(t).toContain('≈$0.26')
+  expect(t).toContain('tree ≈$0.53 · 100k')
+  // The header totals: 0.53, not 0.79 (the roll-up added again).
+  expect(t).toMatch(/2 running · ≈\$0\.53/)
 })
 
 test('nesting is drawn to a depth cap, and a parent loop never hides a run', async () => {
@@ -157,8 +157,8 @@ test('desktop, narrow pane: the parent keeps its own figures and model label; th
   await ui.unmount()
   const src = String(all.find(n => String(n.props?.alt).startsWith('lead:'))?.props?.source)
   const dim = /text-anchor="end"[^>]*>([^<]*)<\/text>/.exec(src)?.[1]
-  expect(dim).toMatch(/^ctx \d+% · ≈\$0\.29$/)
-  expect(src).toContain('tree ≈$0.58 · 100k')
+  expect(dim).toMatch(/^ctx \d+% · ≈\$0\.26$/)
+  expect(src).toContain('tree ≈$0.53 · 100k')
   expect(/<tspan class="tc-other">([^<]*)<\/tspan>/.exec(src)?.[1]).not.toBe('…')
 })
 
